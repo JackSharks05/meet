@@ -111,6 +111,29 @@ poll data is backed up off the box.
 
 ## 1. Everything starts on boot
 
+### Shared tailnet hostname (routing restored 2026-11-23)
+
+On `jerver`, Meet admin owns the default HTTPS root. Norma's speed-test endpoint
+uses a separate HTTPS port so configuring it cannot replace Meet's root handler:
+
+| URL | Local target |
+| --- | --- |
+| `https://jerver-red.tail5e8485.ts.net/` | Meet admin, `http://127.0.0.1:8081` |
+| `https://jerver-red.tail5e8485.ts.net:8443/` | Norma speed endpoint, `http://127.0.0.1:8099` |
+
+Both are tailnet-only. Restore these persistent mappings with:
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:8099
+tailscale serve --bg --https=443 http://127.0.0.1:8081
+```
+
+In Norma's Network settings, set **Your own server** to
+`https://jerver-red.tail5e8485.ts.net:8443`. Do not serve Norma on the default
+HTTPS root: that replaces Meet's mapping. Mensa continues to run on port `3000`.
+
+### Boot services
+
 ```bash
 # Docker daemon itself (containers use restart: unless-stopped, but Docker must run)
 sudo systemctl enable --now docker

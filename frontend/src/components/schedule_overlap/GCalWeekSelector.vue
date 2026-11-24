@@ -1,12 +1,18 @@
+<!-- Modified by Jack de Haan, 2026 (meet fork of Timeful). See NOTICE.
+     Keep navigation icons black against the white calendar surface. -->
 <template>
   <div
     class="tw-flex tw-h-16 tw-items-center tw-justify-between tw-gap-2 tw-bg-white tw-px-2 tw-drop-shadow sm:tw-h-[unset] sm:tw-flex-1 sm:tw-px-0 sm:tw-drop-shadow-none"
   >
-    <v-btn @click="prevWeek" icon><v-icon>mdi-chevron-left</v-icon></v-btn>
+    <v-btn @click="prevWeek" icon
+      ><v-icon color="#000000">mdi-chevron-left</v-icon></v-btn
+    >
     <div class="tw-text-center">
       Showing calendar for week of {{ weekText }}
     </div>
-    <v-btn @click="nextWeek" icon><v-icon>mdi-chevron-right</v-icon></v-btn>
+    <v-btn @click="nextWeek" icon
+      ><v-icon color="#000000">mdi-chevron-right</v-icon></v-btn
+    >
   </div>
 </template>
 

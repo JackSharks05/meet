@@ -26,10 +26,10 @@
     />
     <div
       v-if="showHeader"
-      class="jdh-header tw-fixed tw-z-40 tw-h-14 tw-w-screen sm:tw-h-16"
+      class="jdh-header tw-fixed tw-z-40 tw-h-14 tw-w-screen"
     >
       <div
-        class="tw-relative tw-m-auto tw-flex tw-h-full tw-max-w-6xl tw-items-center tw-px-4"
+        class="tw-relative tw-m-auto tw-flex tw-h-full tw-max-w-6xl tw-items-center tw-px-5"
       >
         <!-- Unified jdh navbar (shared with status / files / code): the star
              favicon links out to jackdehaan.com, the wordmark is the service
@@ -350,15 +350,9 @@ export default {
       return !this.isPhone || this.$route.name === "home"
     },
     routerViewClass() {
-      let c = ""
-      if (this.showHeader) {
-        if (this.isPhone) {
-          c += "tw-pt-12 "
-        } else {
-          c += "tw-pt-14 "
-        }
-      }
-      return c
+      // The header is a constant 56px (tw-h-14); pad the content by the same on
+      // every screen size so it clears the fixed bar.
+      return this.showHeader ? "tw-pt-14 " : ""
     },
   },
 

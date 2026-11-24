@@ -1,3 +1,5 @@
+<!-- Modified by Jack de Haan, 2026 (meet fork of Timeful). See NOTICE.
+     Keep navigation icons black against the white calendar surface. -->
 <template>
   <span>
     <Tooltip :content="tooltipContent">
@@ -19,7 +21,7 @@
                     outlined
                     icon
                     @click="prevPage"
-                    ><v-icon>mdi-chevron-left</v-icon></v-btn
+                    ><v-icon color="#000000">mdi-chevron-left</v-icon></v-btn
                   >
                   <div
                     class="tw-text-lg tw-font-medium tw-capitalize sm:tw-text-xl"
@@ -32,7 +34,7 @@
                     outlined
                     icon
                     @click="nextPage"
-                    ><v-icon>mdi-chevron-right</v-icon></v-btn
+                    ><v-icon color="#000000">mdi-chevron-right</v-icon></v-btn
                   >
                 </div>
                 <!-- Header -->
@@ -123,7 +125,7 @@
                       outlined
                       icon
                       @click="prevPage"
-                      ><v-icon>mdi-chevron-left</v-icon></v-btn
+                      ><v-icon color="#000000">mdi-chevron-left</v-icon></v-btn
                     >
                   </div>
                 </div>
@@ -515,7 +517,7 @@
                   class="tw-sticky tw-top-14 -tw-mr-2 tw-self-start tw-pt-1.5 sm:tw-top-16"
                 >
                   <v-btn class="tw-border-gray" outlined icon @click="nextPage"
-                    ><v-icon>mdi-chevron-right</v-icon></v-btn
+                    ><v-icon color="#000000">mdi-chevron-right</v-icon></v-btn
                   >
                 </div>
               </div>
