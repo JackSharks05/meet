@@ -37,6 +37,9 @@ This fork adapts Timeful for private, single-operator use. Notable changes
   * Backend runs as Go + MongoDB in Docker, exposed publicly via Cloudflare
     Tunnel (poll/respond API only), with a static frontend on Vercel.
   * Google Calendar integration is operator-only.
+  * Guest responses support optional bcrypt edit passwords, with admin-only
+    edits when no password is set. SMTP invitations and manual follow-ups use
+    a persistent MongoDB queue, private operator controls, and personal links.
   * Re-themed to a dark visual style.
 
 Individual modified source files carry a notice indicating that they were

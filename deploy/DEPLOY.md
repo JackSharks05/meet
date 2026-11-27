@@ -104,6 +104,51 @@ Verify (from a tailnet device): the page loads the **create UI**, and
 
 ---
 
+# Guest edit passwords (2026-11-27)
+
+This change needs both Go listeners and both frontend builds. Update the API
+first so the new frontend can verify passwords before opening an edit:
+
+```bash
+cd ~/meet/deploy
+docker compose up -d --build server-public server-admin
+docker compose up -d --build admin-web
+```
+
+Then deploy the public frontend to Vercel. No new secrets are needed.
+
+MongoDB creates a unique index, `event_response_identity`, on `(eventId, userId)`
+at startup to prevent concurrent first submissions from creating conflicting
+guest identities. If older data contains duplicate identities, resolve those
+duplicates before rollout; MongoDB will report a duplicate-key error rather
+than starting with ambiguous password ownership.
+
+Responses without a password, including existing responses, are admin-only for
+edits. Admin edits preserve the guest's existing password. The admin listener
+must remain private because it intentionally bypasses guest passwords.
+
+# Invitations and manual follow-ups (2026-11-27)
+
+Roll out the Go API before the new clients. Rebuild both API listeners and the
+admin web container with the commands above, deploy the public Vue build to
+Vercel, then rebuild/sync Mensa. Mensa needs the new `/api/meet/events/[id]/invites`
+and `/reminders` routes as well as its updated Meet widget; its `MEET_API_URL`
+must point to the private Go listener (`http://localhost:3003/api` by default).
+
+The admin process sends queued invitations using the existing `SMTP_*` settings.
+Check `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_PORT` (587 by default), and
+`SMTP_FROM`. `PUBLIC_BASE_URL` must be the public poll site, normally
+`https://meet.jackdehaan.com`, because personal links are emailed to guests.
+Missing SMTP configuration is shown in both UIs and blocks new email requests.
+
+MongoDB creates `eventInvitations` with a unique `(eventId, email)` index and a
+queue index at startup. Keep this collection in the normal full-database backup.
+Old event invitees are imported on demand without sending mail. New invitations
+are queued after the poll exists; the admin process drains the queue across
+restarts. Delivery failures and interrupted sends are shown as failed, requiring
+an operator retry. No automatic follow-up schedule runs: reminders are sent only
+when the operator presses a button. These controls must stay tailnet-only.
+
 # Phase 9 — reliability (autostart + backups)
 
 Goal: the whole stack comes back after a reboot with no manual steps, and the

@@ -1,7 +1,7 @@
-<!-- Allows user to change timezone -->
+<!-- Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE. -->
 <template>
   <div
-    class="tw-flex tw-items-center tw-justify-center"
+    class="jdh-timezone-selector tw-flex tw-items-center tw-justify-center"
     id="timezone-select-container"
   >
     <div :class="`tw-mr-2 tw-mt-px ${labelColor}`">{{ label }}</div>
@@ -10,7 +10,10 @@
       :value="value"
       @input="onChange"
       :items="timezones"
-      :menu-props="{ auto: true }"
+      :menu-props="{ auto: true, light: true, contentClass: 'jdh-timezone-menu' }"
+      light
+      outlined
+      background-color="#ffffff"
       class="tw-z-20 -tw-mt-px tw-w-52 tw-text-sm"
       dense
       color="#219653"
@@ -20,7 +23,7 @@
       return-object
     >
       <template v-slot:item="{ item, on, attrs }">
-        <v-list-item v-bind="attrs" v-on="on">
+        <v-list-item light v-bind="attrs" v-on="on">
           <v-list-item-content>
             <v-list-item-title>
               {{ item.gmtString }} {{ item.label }}
@@ -141,3 +144,21 @@ export default {
   },
 }
 </script>
+
+<style>
+/* A light control and menu remain readable on both the white grid and dialogs.
+   Vuetify sets icon/selection colors independently of inherited text color. */
+.v-application .jdh-timezone-selector .v-select__selection,
+.v-application .jdh-timezone-selector .v-input input,
+.v-application .jdh-timezone-selector .v-input .v-icon {
+  color: #000 !important;
+}
+/* Vuetify detaches the dropdown from the selector's DOM and the custom item
+   slot otherwise inherits the app's dark theme. Style that surface explicitly. */
+.v-application .jdh-timezone-menu .v-list {
+  background-color: #fff !important;
+}
+.v-application .jdh-timezone-menu .v-list-item {
+  color: #000 !important;
+}
+</style>

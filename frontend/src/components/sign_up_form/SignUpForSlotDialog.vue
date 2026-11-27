@@ -1,3 +1,4 @@
+<!-- Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE. -->
 <template>
   <v-dialog
     :value="value"
@@ -37,18 +38,30 @@
               solo
             ></v-text-field>
             <v-text-field
-              v-if="event.collectEmails"
+              v-if="event.collectEmails || invitation"
               v-model="email"
+              :readonly="!!invitation"
               @keyup.enter="submit"
               :rules="emailRules"
               placeholder="Enter your email..."
-              hint="The event creator is collecting emails. We will never share your email with anyone or contact you in any way."
+              :hint="invitation ? 'This email links your response to your invitation.' : 'The event creator is collecting email addresses.'"
               persistent-hint
               solo
             ></v-text-field>
           </div>
 
-          <div>
+          <v-text-field
+            v-if="!authUser"
+            v-model="password"
+            label="Edit password (optional)"
+            type="password"
+            autocomplete="new-password"
+            hint="Keep this password to change your response later. Without a password, only the admin can make changes."
+            persistent-hint
+            :rules="passwordRules"
+            solo
+          />
+          <div v-if="authUser">
             NOTE: After joining a slot,
             <span class="tw-font-bold"
               >you will need to contact the sign up creator in order to edit
@@ -97,13 +110,16 @@ export default {
     value: { type: Boolean, required: true },
     event: { type: Object, required: true },
     signUpBlock: { type: Object, required: true },
+    invitation: { type: Object, default: null },
   },
 
   data() {
     return {
       formValid: false,
-      name: "",
-      email: "",
+      name: this.invitation?.greetingName || "",
+      email: this.invitation?.email || "",
+      password: "",
+      passwordRules: [(value) => new TextEncoder().encode(value || "").length <= 72 || "Password is too long. Try a shorter one."],
       nameRules: [],
       emailRules: [],
     }
@@ -118,7 +134,6 @@ export default {
 
   methods: {
     submit() {
-      console.log(this.signUpBlock)
       // Set rules only on submit
       this.nameRules = [
         (name) => !!name || "Name is required",
@@ -133,16 +148,24 @@ export default {
       this.$nextTick(() => {
         if (!this.$refs.form.validate()) return
 
-        this.$emit("submit", { name: this.name, email: this.email })
+        this.$emit("submit", { name: this.name, email: this.email, password: this.password })
+        this.password = ""
       })
     },
   },
 
   watch: {
+    invitation(invitation) {
+      if (this.value && invitation) {
+        if (!this.name) this.name = invitation.greetingName || ""
+        this.email = invitation.email
+      }
+    },
     value() {
+      this.password = ""
       if (this.value) {
-        this.name = ""
-        this.email = ""
+        this.name = this.invitation?.greetingName || ""
+        this.email = this.invitation?.email || ""
         this.nameRules = []
         this.emailRules = []
 

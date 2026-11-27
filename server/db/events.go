@@ -184,11 +184,12 @@ func GenerateShortEventId(eventId primitive.ObjectID) string {
 }
 
 // Updates the name of a guest response
-func UpdateGuestResponseName(eventId string, oldName string, newName string) {
+// Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE.
+func UpdateGuestResponseName(eventId string, oldName string, newName string) error {
 	objectId, err := primitive.ObjectIDFromHex(eventId)
 	if err != nil {
 		// eventId is malformatted
-		return
+		return err
 	}
 
 	_, err = EventResponsesCollection.UpdateOne(context.Background(), bson.M{
@@ -200,9 +201,7 @@ func UpdateGuestResponseName(eventId string, oldName string, newName string) {
 			"response.name": newName,
 		},
 	})
-	if err != nil {
-		logger.StdErr.Panicln(err)
-	}
+	return err
 }
 
 // Checks if a guest name already exists for an event
@@ -217,7 +216,7 @@ func GuestNameExists(eventId string, guestName string) bool {
 
 	// Check if the name is a valid ObjectID that corresponds to an existing user
 	// If so, block it to prevent conflicts
-	//NOTE: we're checking against ALL logged in users because in case we allowed this, and a user with an account tried to 
+	//NOTE: we're checking against ALL logged in users because in case we allowed this, and a user with an account tried to
 	// submit their availability, overwriting would happen and we'd lose data.
 	objectId, err := primitive.ObjectIDFromHex(guestName)
 	if err == nil {
@@ -228,7 +227,6 @@ func GuestNameExists(eventId string, guestName string) bool {
 			return true
 		}
 	}
-
 
 	// For events, check EventResponsesCollection
 	eventObjectId, err := primitive.ObjectIDFromHex(event.Id.Hex())

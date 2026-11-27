@@ -1,3 +1,4 @@
+<!-- Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE. -->
 <template>
   <v-dialog
     :value="value"
@@ -32,15 +33,27 @@
             solo
           ></v-text-field>
           <v-text-field
-            v-if="event.collectEmails"
+            v-if="event.collectEmails || invitation"
             v-model="email"
+            :readonly="!!invitation"
             @keyup.enter="submit"
             :rules="emailRules"
             placeholder="Enter your email..."
-            hint="The event creator is collecting emails. We will never share your email with anyone or contact you in any way."
+            :hint="invitation ? 'This email links your response to your invitation.' : 'The event creator is collecting email addresses.'"
             persistent-hint
             solo
           ></v-text-field>
+          <v-text-field
+            v-model="password"
+            label="Edit password (optional)"
+            type="password"
+            autocomplete="new-password"
+            hint="Keep this password to edit your response later. If you leave it blank, only the admin can make changes."
+            persistent-hint
+            solo
+            @keyup.enter="submit"
+            :rules="passwordRules"
+          />
           <div class="tw-flex">
             <v-spacer />
             <v-btn
@@ -70,6 +83,7 @@ export default {
     value: { type: Boolean, required: true },
     event: { type: Object, required: true },
     respondents: { type: Array, required: true },
+    invitation: { type: Object, default: null },
   },
 
   data() {
@@ -77,6 +91,8 @@ export default {
       formValid: false,
       name: "",
       email: "",
+      password: "",
+      passwordRules: [(value) => new TextEncoder().encode(value || "").length <= 72 || "Password is too long. Try a shorter one."],
       nameRules: [],
       emailRules: [],
     }
@@ -103,16 +119,24 @@ export default {
       this.$nextTick(() => {
         if (!this.$refs.form.validate()) return
 
-        this.$emit("submit", { name: this.name, email: this.email })
+        this.$emit("submit", { name: this.name, email: this.email, password: this.password })
+        this.password = ""
       })
     },
   },
 
   watch: {
+    invitation(invitation) {
+      if (this.value && invitation) {
+        if (!this.name) this.name = invitation.greetingName || ""
+        this.email = invitation.email
+      }
+    },
     value() {
+      this.password = ""
       if (this.value) {
-        this.name = ""
-        this.email = ""
+        this.name = this.invitation?.greetingName || ""
+        this.email = this.invitation?.email || ""
         this.nameRules = []
         this.emailRules = []
 

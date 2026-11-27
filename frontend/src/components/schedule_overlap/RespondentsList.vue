@@ -1,3 +1,4 @@
+<!-- Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE. -->
 <template>
   <div>
     <div class="tw-flex tw-items-center tw-font-medium">
@@ -226,6 +227,7 @@
                 <template v-else>
                   <v-btn
                     v-if="isGuest(user)"
+                    :aria-label="`Edit ${user.firstName}'s availability`"
                     small
                     icon
                     class="tw-bg-white"
@@ -234,6 +236,7 @@
                   >
                   <v-btn
                     v-if="isOwner && !isGroup"
+                    :aria-label="`Delete ${user.firstName}'s availability`"
                     small
                     icon
                     class="tw-bg-white"

@@ -1,3 +1,4 @@
+<!-- Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE. -->
 <template>
   <div>
     <slot name="header"></slot>
@@ -44,7 +45,7 @@
 
     <div class="tw-transition-all tw-relative" :class="emailsAreValid ? '-tw-mt-5' : ''" @click="requestContactsAccess">
       <v-expand-transition>
-        <div class="tw-text-xs tw-text-dark-gray" v-if="!hasContactsAccess">
+        <div class="tw-text-xs tw-text-dark-gray" v-if="!hasContactsAccess && authUser">
           <a class="tw-underline" @click="requestContactsAccess"
             >Enable contacts access</a
           >
@@ -59,6 +60,7 @@
 import UserAvatarContent from "@/components/UserAvatarContent.vue"
 import UserChip from "@/components/general/UserChip.vue"
 import { validateEmail, get, post } from "@/utils"
+import { mapState } from "vuex"
 
 export default {
   name: "EmailReminders",
@@ -83,15 +85,21 @@ export default {
   }),
 
   mounted() {
+    this.remindees = this.addedEmails
+    // Tailnet creation works without Google sign-in; plain email entry needs
+    // no contacts API or OAuth prompt.
+    if (!this.authUser) {
+      this.hasContactsAccess = false
+      return
+    }
     // Send a warmup request to update cache and check if contacts permissions are enabled
     get(`/user/searchContacts?query=`).catch((err) => {
       // User has not granted contacts permissions
-      if (err.error?.code === 403 || err.error?.code === 401) {
+      if (err.status === 403 || err.status === 401) {
         this.hasContactsAccess = false
       }
     })
 
-    this.remindees = this.addedEmails
   },
 
   methods: {
@@ -206,7 +214,7 @@ export default {
     },
   },
 
-  computed: {},
+  computed: { ...mapState(["authUser"]) },
 
   components: { UserAvatarContent, UserChip },
 }

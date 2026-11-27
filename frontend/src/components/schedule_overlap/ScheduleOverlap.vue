@@ -1080,6 +1080,8 @@ export default {
     showHintText: { type: Boolean, default: true }, // Whether to show the hint text telling user what to do
 
     curGuestId: { type: String, default: "" }, // Id of the current guest being edited
+    guestPassword: { type: String, default: "" }, // In-memory credential for this edit only
+    inviteToken: { type: String, default: "" },
     addingAvailabilityAsGuest: { type: Boolean, default: false }, // Whether the signed in user is adding availability as a guest
 
     initialTimezone: { type: Object, default: () => ({}) },
@@ -2862,11 +2864,13 @@ export default {
           payload.guest = true
           payload.name = guestPayload.name
           payload.email = guestPayload.email
-          localStorage[this.guestNameKey] = guestPayload.name
+          payload.password = guestPayload.password || ""
+          payload.inviteToken = this.inviteToken
         }
       }
 
       await post(`/events/${this.event._id}/response`, payload)
+      if (payload.guest) localStorage[this.guestNameKey] = guestPayload.name
 
       // Update analytics
       const addedIfNeededTimes = this.ifNeededArray.length > 0
@@ -2964,6 +2968,7 @@ export default {
       } else {
         payload.guest = true
         payload.name = name
+        payload.password = this.guestPassword
 
         this.$posthog?.capture("Deleted availability as guest", {
           eventId: this.event._id,
@@ -3497,16 +3502,7 @@ export default {
       this.$emit("highlightAvailabilityBtn")
     },
     editGuestAvailability(id) {
-      if (this.authUser) {
-        this.$emit("addAvailabilityAsGuest")
-      } else {
-        this.startEditing()
-      }
-
-      this.$nextTick(() => {
-        this.populateUserAvailability(id)
-        this.$emit("setCurGuestId", id)
-      })
+      this.$emit("requestGuestEdit", id)
     },
     openEditGuestNameDialog() {
       this.newGuestName = this.curGuestId
@@ -3526,6 +3522,7 @@ export default {
         await post(`/events/${this.event._id}/rename-user`, {
           oldName: this.curGuestId,
           newName,
+          password: this.guestPassword,
         })
         localStorage[this.guestNameKey] = newName
         this.showInfo("Guest name updated successfully")

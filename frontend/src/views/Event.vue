@@ -1,3 +1,4 @@
+<!-- Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE. -->
 <template>
   <span>
     <!-- Missing / deleted event → 404 in place, worded for a poll (NOT a server
@@ -59,13 +60,23 @@
         @submit="handleGuestDialogSubmit"
         :event="event"
         :respondents="Object.keys(event.responses)"
+        :invitation="invitedGuest"
       />
+
+      <GuestPasswordDialog
+        v-model="guestPasswordDialog"
+        :name="guestToUnlock"
+        :event-id="event._id"
+        @verified="beginGuestEdit"
+      />
+      <InvitationManager v-if="isAdminBuild" v-model="invitationManager" :event-id="event._id" />
 
       <!-- Join sign up slot dialog-->
       <SignUpForSlotDialog
         v-if="currSignUpBlock"
         v-model="signUpForSlotDialog"
         :signUpBlock="currSignUpBlock"
+        :invitation="invitedGuest"
         @submit="signUpForBlock"
         :event="event"
       />
@@ -166,6 +177,7 @@
                   {{ dateString }}
                 </div>
                 <template v-if="canEdit">
+                  <v-btn v-if="isAdminBuild && !event.isArchived" id="manage-invitations-btn" text class="tw-text-green" @click="invitationManager = true">Invite &amp; remind</v-btn>
                   <v-btn
                     id="edit-event-btn"
                     @click="editEvent"
@@ -287,6 +299,8 @@
           :calendar-availabilities="calendarAvailabilities"
           :weekOffset.sync="weekOffset"
           :curGuestId="curGuestId"
+          :guestPassword="guestEditPassword"
+          :invite-token="invitationToken"
           :initial-timezone="initialTimezone"
           :addingAvailabilityAsGuest="addingAvailabilityAsGuest"
           @addAvailability="addAvailability"
@@ -295,6 +309,7 @@
           @highlightAvailabilityBtn="highlightAvailabilityBtn"
           @deleteAvailability="deleteAvailability"
           @setCurGuestId="(id) => (curGuestId = id)"
+          @requestGuestEdit="requestGuestEdit"
           @signUpForBlock="initiateSignUpFlow"
         />
       </div>
@@ -435,6 +450,8 @@ dayjs.extend(timezonePlugin)
 import NewDialog from "@/components/NewDialog.vue"
 import ScheduleOverlap from "@/components/schedule_overlap/ScheduleOverlap.vue"
 import GuestDialog from "@/components/GuestDialog.vue"
+import GuestPasswordDialog from "@/components/GuestPasswordDialog.vue"
+import InvitationManager from "@/components/event/InvitationManager.vue"
 import SignUpForSlotDialog from "@/components/sign_up_form/SignUpForSlotDialog.vue"
 import {
   errors,
@@ -467,6 +484,8 @@ export default {
   components: {
     PageNotFound,
     GuestDialog,
+    GuestPasswordDialog,
+    InvitationManager,
     SignUpForSlotDialog,
     ScheduleOverlap,
     NewDialog,
@@ -484,6 +503,13 @@ export default {
     choiceDialog: false,
     webviewDialog: false,
     guestDialog: false,
+    invitationManager: false,
+    invitedGuest: null,
+    invitationToken: "",
+    guestPasswordDialog: false,
+    guestToUnlock: "",
+    guestEditPassword: "",
+    savingGuest: false,
     signUpForSlotDialog: false,
     editEventDialog: false,
     invitationDialog: false,
@@ -663,6 +689,7 @@ export default {
       else this.scheduleOverlapComponent.resetSignUpForm()
       this.scheduleOverlapComponent.stopEditing()
       this.curGuestId = ""
+      this.guestEditPassword = ""
       this.addingAvailabilityAsGuest = false
     },
     copyLink() {
@@ -674,20 +701,20 @@ export default {
     },
     async deleteAvailability() {
       if (!this.scheduleOverlapComponent) return
-
-      if (!this.authUser || this.addingAvailabilityAsGuest) {
-        if (this.curGuestId) {
-          await this.scheduleOverlapComponent.deleteAvailability(
-            this.curGuestId
-          )
-          this.curGuestId = ""
+      try {
+        if (!this.authUser || this.addingAvailabilityAsGuest) {
+          if (!this.curGuestId) return
+          await this.scheduleOverlapComponent.deleteAvailability(this.curGuestId)
+        } else {
+          await this.scheduleOverlapComponent.deleteAvailability()
         }
-      } else {
-        await this.scheduleOverlapComponent.deleteAvailability()
+        this.curGuestId = ""
+        this.guestEditPassword = ""
+        this.showInfo(this.isGroup ? "Left group!" : "Availability deleted!")
+        this.scheduleOverlapComponent.stopEditing()
+      } catch (err) {
+        this.showError(err.parsed?.error || "Could not delete availability. Try again.")
       }
-
-      this.showInfo(this.isGroup ? "Left group!" : "Availability deleted!")
-      this.scheduleOverlapComponent.stopEditing()
     },
 
     editEvent() {
@@ -776,15 +803,27 @@ export default {
       this.choiceDialog = false
     },
     editGuestAvailability() {
-      /* Edits the selected guest's availability */
+      this.requestGuestEdit(this.selectedGuestRespondent)
+    },
+    requestGuestEdit(name) {
+      this.guestEditPassword = ""
+      if (this.isAdminBuild) {
+        this.beginGuestEdit({ name, password: "" })
+      } else if (!this.event.responses[name]?.passwordProtected) {
+        this.showError("Only the admin can change this response because no edit password was set.")
+      } else {
+        this.guestToUnlock = name
+        this.guestPasswordDialog = true
+      }
+    },
+    beginGuestEdit({ name, password }) {
       if (!this.scheduleOverlapComponent) return
-
-      this.curGuestId = this.selectedGuestRespondent
+      this.curGuestId = name
+      this.guestEditPassword = password
+      this.addingAvailabilityAsGuest = true
       this.scheduleOverlapComponent.startEditing()
       this.$nextTick(() => {
-        this.scheduleOverlapComponent.populateUserAvailability(
-          this.selectedGuestRespondent
-        )
+        this.scheduleOverlapComponent.populateUserAvailability(name)
       })
     },
 
@@ -806,12 +845,11 @@ export default {
 
       if (!this.authUser || this.addingAvailabilityAsGuest) {
         if (this.curGuestId) {
-          this.saveChangesAsGuest({
+          await this.saveChangesAsGuest({
             name: this.curGuestId,
             email: this.event.responses[this.curGuestId].email,
+            password: this.guestEditPassword,
           })
-          this.curGuestId = ""
-          this.addingAvailabilityAsGuest = false
         } else {
           this.guestDialog = true
         }
@@ -834,16 +872,24 @@ export default {
     },
     async saveChangesAsGuest(payload) {
       /* After guest dialog is submitted, submit availability with the given name */
-      if (!this.scheduleOverlapComponent) return
+      if (!this.scheduleOverlapComponent || this.savingGuest) return
 
       if (payload.name.length > 0) {
-        await this.scheduleOverlapComponent.submitAvailability(payload)
-
-        this.showInfo("Changes saved!")
-        this.scheduleOverlapComponent.resetCurUserAvailability()
-        this.scheduleOverlapComponent.stopEditing()
-        this.guestDialog = false
-        this.addingAvailabilityAsGuest = false
+        this.savingGuest = true
+        try {
+          await this.scheduleOverlapComponent.submitAvailability(payload)
+          this.showInfo("Changes saved!")
+          this.scheduleOverlapComponent.resetCurUserAvailability()
+          this.scheduleOverlapComponent.stopEditing()
+          this.guestDialog = false
+          this.addingAvailabilityAsGuest = false
+          this.curGuestId = ""
+          this.guestEditPassword = ""
+        } catch (err) {
+          this.showError(err.parsed?.error || "Could not save availability. Try again.")
+        } finally {
+          this.savingGuest = false
+        }
       }
     },
 
@@ -1665,14 +1711,18 @@ export default {
           guest: true,
           signUpBlockIds: [this.currSignUpBlock._id],
           ...guestPayload,
+          inviteToken: this.invitationToken,
         }
       }
 
-      await post(`/events/${this.event._id}/response`, payload)
-      await this.refreshEvent()
-
-      this.scheduleOverlapComponent.resetSignUpForm()
-      this.signUpForSlotDialog = false
+      try {
+        await post(`/events/${this.event._id}/response`, payload)
+        await this.refreshEvent()
+        this.scheduleOverlapComponent.resetSignUpForm()
+        this.signUpForSlotDialog = false
+      } catch (err) {
+        this.showError(err.parsed?.error || "Could not join this slot. Try again.")
+      }
     },
 
     //#endregion
@@ -1687,6 +1737,10 @@ export default {
     // Get event details
     try {
       await this.refreshEvent()
+      if (typeof this.$route.query.invite === "string") {
+        try { this.invitedGuest = await get(`/events/${this.event._id}/invitation?token=${encodeURIComponent(this.$route.query.invite)}`); this.invitationToken = this.$route.query.invite }
+        catch (_) { this.showError("This invitation link is no longer valid. You can still use the poll link to add availability.") }
+      }
 
       // Redirect if we're at the wrong route
       if (this.event.type === eventTypes.GROUP) {
@@ -1768,6 +1822,9 @@ export default {
   },
 
   watch: {
+    isEditing(value) {
+      if (!value) this.guestEditPassword = ""
+    },
     event() {
       if (this.event) {
         this.resetWeekOffset()

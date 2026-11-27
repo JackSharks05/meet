@@ -4,7 +4,6 @@ package routes
 import (
 	"context"
 	"fmt"
-	"html"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"schej.it/server/db"
 	"schej.it/server/errs"
@@ -23,6 +23,7 @@ import (
 	"schej.it/server/services/calendar"
 	emailsvc "schej.it/server/services/email"
 	"schej.it/server/services/gcloud"
+	"schej.it/server/services/invitations"
 	"schej.it/server/services/listmonk"
 	"schej.it/server/utils"
 )
@@ -30,8 +31,9 @@ import (
 // Modified by Jack de Haan, 2026 (meet fork of Timeful). See NOTICE.
 // Respondent-facing routes are registered on both listeners. Event management
 // (create/edit/delete/duplicate/archive/decline + calendar overlay) is
-// registered ONLY on the admin listener, and create/edit now require auth, so
-// the public listener cannot create or modify events at all.
+// registered ONLY on the admin listener, so the public listener cannot create
+// or modify events. Guest response changes require their password publicly;
+// the private admin listener may edit or delete any guest without a password.
 func InitEvents(router *gin.RouterGroup, admin bool) {
 	eventRouter := router.Group("/events")
 
@@ -41,9 +43,11 @@ func InitEvents(router *gin.RouterGroup, admin bool) {
 	eventRouter.GET("/:eventId", func(c *gin.Context) { getEvent(c, admin) })
 	eventRouter.GET("/:eventId/responses", getResponses)
 	eventRouter.POST("/:eventId/response", func(c *gin.Context) { updateEventResponse(c, admin) })
-	eventRouter.DELETE("/:eventId/response", deleteEventResponse)
-	eventRouter.POST("/:eventId/rename-user", renameUser)
+	eventRouter.DELETE("/:eventId/response", func(c *gin.Context) { deleteEventResponse(c, admin) })
+	eventRouter.POST("/:eventId/rename-user", func(c *gin.Context) { renameUser(c, admin) })
+	eventRouter.POST("/:eventId/verify-guest", func(c *gin.Context) { verifyGuestPassword(c, admin) })
 	eventRouter.POST("/:eventId/responded", userResponded)
+	eventRouter.GET("/:eventId/invitation", func(c *gin.Context) { lookupInvitation(c, admin) })
 
 	if !admin {
 		return
@@ -59,6 +63,9 @@ func InitEvents(router *gin.RouterGroup, admin bool) {
 	// List/delete are auth-free on the admin listener (tailnet-protected) so the
 	// operator can manage their Mensa-created events, which have no owner session.
 	eventRouter.GET("", listOperatorEvents)
+	eventRouter.GET("/:eventId/invites", listInvitations)
+	eventRouter.POST("/:eventId/invites", addInvitations)
+	eventRouter.POST("/:eventId/reminders", remindInvitations)
 	eventRouter.DELETE("/:eventId", deleteOperatorEvent)
 	// editEvent is also auth-free on the tailnet — the operator has no meet
 	// sign-in, and the handler already treats owner-less events as editable.
@@ -94,11 +101,8 @@ func createEvent(c *gin.Context) {
 
 		// Rich invites: each can carry a greeting name + custom message appended
 		// to the invite. Preferred over the plain Remindees list when present.
-		Invites []struct {
-			Email        string `json:"email"`
-			GreetingName string `json:"greetingName"`
-			Message      string `json:"message"`
-		} `json:"invites"`
+		Invites       []invitations.Input `json:"invites"`
+		InviteMessage string              `json:"inviteMessage"`
 
 		// Only for specific times for specific dates events
 		HasSpecificTimes *bool                `json:"hasSpecificTimes"`
@@ -189,64 +193,19 @@ func createEvent(c *gin.Context) {
 		event.ShortId = &shortId
 	}
 
-	// Build the invitee list: prefer the rich Invites (email + greeting + custom
-	// message); fall back to the plain Remindees email list for compatibility.
-	type invite struct {
-		email        string
-		greetingName string
-		message      string
-	}
-	invites := make([]invite, 0)
-	for _, inv := range payload.Invites {
-		if email := strings.TrimSpace(inv.Email); email != "" {
-			invites = append(invites, invite{
-				email:        email,
-				greetingName: strings.TrimSpace(inv.GreetingName),
-				message:      strings.TrimSpace(inv.Message),
-			})
-		}
-	}
+	// Validate invitations before creating the poll; queue them only after it exists.
+	inviteInputs := append([]invitations.Input{}, payload.Invites...)
 	for _, email := range payload.Remindees {
-		if email = strings.TrimSpace(email); email != "" {
-			invites = append(invites, invite{email: email})
-		}
+		inviteInputs = append(inviteInputs, invitations.Input{Email: email, Message: payload.InviteMessage})
 	}
-
-	// Email each invitee the poll link so they can add their availability.
-	// (Timeful scheduled these via Cloud Tasks; this fork sends immediately over
-	// SMTP. "Responded" is tracked so the operator can see who's left.)
-	if len(invites) > 0 {
-		// Owner name — prefer the host name set on the poll.
-		var ownerName string
-		if payload.OwnerName != nil && strings.TrimSpace(*payload.OwnerName) != "" {
-			ownerName = strings.TrimSpace(*payload.OwnerName)
-		} else if signedIn {
-			ownerName = user.FirstName
-		} else {
-			ownerName = "JdH"
-		}
-
-		eventUrl := fmt.Sprintf("%s/e/%s", utils.GetBaseUrl(), event.GetId())
-		subject := fmt.Sprintf("%s wants your availability: %s", ownerName, payload.Name)
-		inviteLine := fmt.Sprintf("%s is inviting you to fill out your availability for <b>%s</b>.", ownerName, payload.Name)
-		senderName := utils.Coalesce(payload.SenderName)
-
-		remindees := make([]models.Remindee, 0)
-		for _, inv := range invites {
-			// The invite line, then the operator's custom message (escaped) if any.
-			bodyHTML := inviteLine
-			if inv.message != "" {
-				bodyHTML += "<br><br>" + strings.ReplaceAll(html.EscapeString(inv.message), "\n", "<br>")
-			}
-			body := emailsvc.SimpleBody(inv.greetingName, bodyHTML, eventUrl, "Add your availability")
-			go emailsvc.Send(senderName, inv.email, subject, body)
-			remindees = append(remindees, models.Remindee{
-				Email:     inv.email,
-				Responded: utils.FalsePtr(),
-			})
-		}
-
-		event.Remindees = &remindees
+	inviteInputs, inviteErr := invitations.Normalize(inviteInputs)
+	if inviteErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": inviteErr.Error()})
+		return
+	}
+	if len(inviteInputs) > 0 && !emailsvc.Enabled() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Email delivery is not configured."})
+		return
 	}
 
 	attendees := make([]models.Attendee, 0)
@@ -321,7 +280,15 @@ func createEvent(c *gin.Context) {
 	}
 	// slackbot.SendEventCreatedMessage(insertedId, creator, event, len(attendees))
 
-	c.JSON(http.StatusCreated, gin.H{"eventId": insertedId, "shortId": event.ShortId})
+	resultBody := gin.H{"eventId": insertedId, "shortId": event.ShortId}
+	if len(inviteInputs) > 0 {
+		queued, err := invitations.Add(c.Request.Context(), &event, inviteInputs)
+		resultBody["invitations"] = queued
+		if err != nil {
+			resultBody["invitationError"] = "The poll was created, but not all invitations were queued. Open Invite & remind to check and retry."
+		}
+	}
+	c.JSON(http.StatusCreated, resultBody)
 }
 
 // @Summary Edits an event based on its id
@@ -409,7 +376,7 @@ func editEvent(c *gin.Context) {
 	event.Type = payload.Type
 
 	// Update remindees
-	if event.Type == models.DOW || event.Type == models.SPECIFIC_DATES {
+	if payload.Remindees != nil && (event.Type == models.DOW || event.Type == models.SPECIFIC_DATES) {
 		origRemindees := utils.Coalesce(event.Remindees)
 		updatedRemindees := make([]models.Remindee, 0)
 		added, removed, kept := utils.FindAddedRemovedKept(payload.Remindees, utils.Map(origRemindees, func(r models.Remindee) string { return r.Email }))
@@ -600,6 +567,7 @@ func getEvent(c *gin.Context, admin bool) {
 
 	// Populate sign up form fields
 	for userId, response := range event.SignUpResponses {
+		response.PasswordProtected = response.PasswordHash != ""
 		user := db.GetUserById(userId)
 		if user == nil {
 			if len(response.Name) == 0 {
@@ -704,9 +672,11 @@ func updateEventResponse(c *gin.Context, admin bool) {
 		IfNeeded     []primitive.DateTime `json:"ifNeeded"`
 
 		// Guest information
-		Guest *bool  `json:"guest" binding:"required"`
-		Name  string `json:"name"`
-		Email string `json:"email"`
+		Guest       *bool  `json:"guest" binding:"required"`
+		Name        string `json:"name"`
+		Email       string `json:"email"`
+		Password    string `json:"password"`
+		InviteToken string `json:"inviteToken"`
 
 		// Calendar availability variables for Availability Groups feature
 		UseCalendarAvailability *bool                                        `json:"useCalendarAvailability"`
@@ -734,6 +704,36 @@ func updateEventResponse(c *gin.Context, admin bool) {
 	}
 	eventResponses := db.GetEventResponses(event.Id.Hex())
 
+	// Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE.
+	if payload.InviteToken != "" {
+		inv, err := invitations.Lookup(c.Request.Context(), event.Id, payload.InviteToken)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "This invitation link is invalid. Open the original invitation email or use the poll link."})
+			return
+		}
+		payload.Email = inv.Email
+	}
+	// Authenticate before changing availability, sign-up blocks, or notifications.
+	guestHash := ""
+	if *payload.Guest {
+		if !validGuestName(c, payload.Name) {
+			return
+		}
+		existingHash, exists := guestResponseHash(event, payload.Name)
+		if exists {
+			if !checkGuestPassword(c, existingHash, payload.Password, admin) {
+				return
+			}
+			guestHash = existingHash
+		} else {
+			var ok bool
+			guestHash, ok = newGuestPassword(c, payload.Password)
+			if !ok {
+				return
+			}
+		}
+	}
+
 	var userIdString string
 	var userHasResponded bool
 	if !utils.Coalesce(event.IsSignUpForm) {
@@ -744,6 +744,7 @@ func updateEventResponse(c *gin.Context, admin bool) {
 
 			response = models.Response{
 				Name:         payload.Name,
+				PasswordHash: guestHash,
 				Email:        payload.Email,
 				Availability: payload.Availability,
 				IfNeeded:     payload.IfNeeded,
@@ -825,19 +826,31 @@ func updateEventResponse(c *gin.Context, admin bool) {
 
 		// Update event responses
 		if userHasResponded {
-			db.EventResponsesCollection.UpdateOne(context.Background(), bson.M{
+			_, err := db.EventResponsesCollection.UpdateOne(context.Background(), bson.M{
 				"_id": eventResponses[idx].Id,
 			}, bson.M{
 				"$set": bson.M{
 					"response": &response,
 				},
 			})
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, responses.Error{Error: "Could not save the response."})
+				return
+			}
 		} else {
-			db.EventResponsesCollection.InsertOne(context.Background(), models.EventResponse{
+			_, err := db.EventResponsesCollection.InsertOne(context.Background(), models.EventResponse{
 				UserId:   userIdString,
 				Response: &response,
 				EventId:  event.Id,
 			})
+			if err != nil {
+				if mongo.IsDuplicateKeyError(err) {
+					c.JSON(http.StatusConflict, responses.Error{Error: "This name was just taken. Choose another name or edit the existing response with its password."})
+				} else {
+					c.JSON(http.StatusInternalServerError, responses.Error{Error: "Could not save the response."})
+				}
+				return
+			}
 			*event.NumResponses++
 		}
 	} else {
@@ -848,6 +861,7 @@ func updateEventResponse(c *gin.Context, admin bool) {
 			userIdString = payload.Name
 
 			response = models.SignUpResponse{
+				PasswordHash:   guestHash,
 				SignUpBlockIds: payload.SignUpBlockIds,
 				Name:           payload.Name,
 				Email:          payload.Email,
@@ -994,6 +1008,9 @@ func updateEventResponse(c *gin.Context, admin bool) {
 		logger.StdErr.Panicln(err)
 	}
 
+	if err := invitations.MarkResponded(c.Request.Context(), event.Id, payload.Email, payload.InviteToken); err != nil {
+		logger.StdErr.Printf("invitation response tracking: %v", err)
+	}
 	c.JSON(http.StatusOK, gin.H{})
 }
 
@@ -1005,11 +1022,12 @@ func updateEventResponse(c *gin.Context, admin bool) {
 // @Param payload body object{userId=string,guest=bool,name=string} true "Object containing info about the event response to delete"
 // @Success 200
 // @Router /events/{eventId}/response [delete]
-func deleteEventResponse(c *gin.Context) {
+func deleteEventResponse(c *gin.Context, admin bool) {
 	payload := struct {
-		UserId string `json:"userId"`
-		Guest  *bool  `json:"guest" binding:"required"`
-		Name   string `json:"name"`
+		UserId   string `json:"userId"`
+		Guest    *bool  `json:"guest" binding:"required"`
+		Name     string `json:"name"`
+		Password string `json:"password"`
 	}{}
 	if err := c.Bind(&payload); err != nil {
 		return
@@ -1024,6 +1042,18 @@ func deleteEventResponse(c *gin.Context) {
 	eventResponses := db.GetEventResponses(event.Id.Hex())
 
 	if *payload.Guest {
+		if utils.Coalesce(event.IsArchived) && !admin {
+			c.JSON(http.StatusNotFound, responses.Error{Error: errs.EventNotFound})
+			return
+		}
+		hash, exists := guestResponseHash(event, payload.Name)
+		if !exists {
+			c.JSON(http.StatusNotFound, responses.Error{Error: errsGuestResponseNotFound})
+			return
+		}
+		if !checkGuestPassword(c, hash, payload.Password, admin) {
+			return
+		}
 		if utils.Coalesce(event.IsSignUpForm) {
 			delete(event.SignUpResponses, payload.Name)
 		} else {
@@ -1109,10 +1139,11 @@ func deleteEventResponse(c *gin.Context) {
 // @Success 200
 // @Failure 400 {object} responses.Error "Guest name already exists"
 // @Router /events/{eventId}/rename-user [post]
-func renameUser(c *gin.Context) {
+func renameUser(c *gin.Context, admin bool) {
 	payload := struct {
-		OldName string `json:"oldName"`
-		NewName string `json:"newName"`
+		OldName  string `json:"oldName"`
+		NewName  string `json:"newName"`
+		Password string `json:"password"`
 	}{}
 	if err := c.Bind(&payload); err != nil {
 		return
@@ -1124,16 +1155,45 @@ func renameUser(c *gin.Context) {
 		return
 	}
 
+	if utils.Coalesce(event.IsArchived) && !admin {
+		c.JSON(http.StatusNotFound, responses.Error{Error: errs.EventNotFound})
+		return
+	}
+	if !validGuestName(c, payload.NewName) {
+		return
+	}
+	hash, exists := guestResponseHash(event, payload.OldName)
+	if !exists {
+		c.JSON(http.StatusNotFound, responses.Error{Error: errsGuestResponseNotFound})
+		return
+	}
+	if !checkGuestPassword(c, hash, payload.Password, admin) {
+		return
+	}
+
 	// Check if the new name already exists (only if it's different from the old name)
 	if payload.NewName != payload.OldName {
-		if db.GuestNameExists(event.Id.Hex(), payload.NewName) {
+		_, response := findResponse(db.GetEventResponses(event.Id.Hex()), payload.NewName)
+		if response != nil || event.SignUpResponses[payload.NewName] != nil {
 			c.JSON(http.StatusBadRequest, responses.Error{Error: "A guest with this name already exists for this event"})
 			return
 		}
 	}
 
 	// Check if old name is a guest response
-	db.UpdateGuestResponseName(event.Id.Hex(), payload.OldName, payload.NewName)
+	if utils.Coalesce(event.IsSignUpForm) {
+		response := event.SignUpResponses[payload.OldName]
+		response.Name = payload.NewName
+		event.SignUpResponses[payload.NewName] = response
+		delete(event.SignUpResponses, payload.OldName)
+		if _, err := db.EventsCollection.UpdateByID(context.Background(), event.Id, bson.M{"$set": bson.M{"signUpResponses": event.SignUpResponses}}); err != nil {
+			c.JSON(http.StatusInternalServerError, responses.Error{Error: "Could not rename the response."})
+			return
+		}
+	} else if err := db.UpdateGuestResponseName(event.Id.Hex(), payload.OldName, payload.NewName); err != nil {
+		c.JSON(http.StatusConflict, responses.Error{Error: "Could not rename the response. The name may already be taken."})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{})
 }
@@ -1590,6 +1650,7 @@ func findResponse(responses []models.EventResponse, userId string) (int, *models
 func getResponsesMap(responses []models.EventResponse) map[string]*models.Response {
 	result := make(map[string]*models.Response)
 	for _, resp := range responses {
+		resp.Response.PasswordProtected = resp.Response.PasswordHash != ""
 		result[resp.UserId] = resp.Response
 	}
 	return result
@@ -1684,6 +1745,16 @@ func listOperatorEvents(c *gin.Context) {
 		remindees := make([]models.Remindee, 0)
 		if e.Remindees != nil {
 			remindees = *e.Remindees
+		}
+		if inviteList, err := invitations.List(c.Request.Context(), &e); err == nil {
+			remindees = make([]models.Remindee, 0, len(inviteList))
+			for _, inv := range inviteList {
+				responded := inv.Responded
+				remindees = append(remindees, models.Remindee{Email: inv.Email, Responded: &responded})
+			}
+		} else {
+			c.JSON(500, gin.H{"error": "Could not load invitee status."})
+			return
 		}
 		out = append(out, item{
 			EventId:                  e.Id.Hex(),

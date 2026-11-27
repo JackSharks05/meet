@@ -23,8 +23,70 @@ a derivative work of Timeful by schej-it. See [`LICENSE`](./LICENSE) and
   sync live on a build served only over the operator's **Tailscale** network.
 - **Self-hosted data.** Backend is **Go + MongoDB in Docker** on a home server;
   the public poll/respond API is exposed through **Cloudflare Tunnel**.
-- Removed billing, bots, friends, groups, contacts, analytics, and email
-  reminders (see `NOTICE`).
+- Removed billing, bots, friends, groups, contacts, analytics, and the upstream
+  Listmonk/Cloud Tasks reminder system (see `NOTICE`). Invitations and manual
+  follow-ups use the self-hosted SMTP queue below.
+
+## Invitations and manual reminders
+
+On the tailnet admin site, expand **Invite people** when creating a poll, or open
+**Invite & remind** on any existing, active poll. Add comma/newline-separated
+email addresses and an optional message. Mensa's Meet book also has **Invite &
+remind** on each active poll, so people can be added after creation in either UI.
+
+Use **Remind pending invitees** for everyone still awaiting a response, or an
+individual **Remind** / **Retry** button. Reminders are manual only. Responded
+invitees, queued messages, and messages queued in the last minute are skipped.
+Delivery states distinguish queued, sending, SMTP-accepted, and failed; failed or
+uncertain deliveries require an explicit retry. SMTP acceptance does not prove
+inbox delivery.
+
+Personal invitation links prefill the guest's name/email and associate their
+availability with the invitation. The edit password remains separate: having an
+invitation link cannot unlock an existing guest's response.
+
+The admin Go process dispatches a persistent MongoDB `eventInvitations` queue;
+the public listener exposes neither recipient lists nor invitation/reminder
+actions. Configure `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, and optionally
+`SMTP_PORT` (default 587), `SMTP_FROM`, `SMTP_FROM_NAME`, and `PUBLIC_BASE_URL`.
+Existing poll invitees are imported without automatically sending mail. No
+Google Cloud Tasks or automatic reminder schedule is used.
+
+Run the API integration tests with a disposable MongoDB:
+
+```bash
+cd server
+MEET_TEST_MONGO_URI=mongodb://127.0.0.1:37027 go test -race ./routes ./services/email ./services/invitations
+```
+
+Tests create unique databases and use fake delivery callbacks/local SMTP; they
+send no real mail.
+
+## Guest edit passwords
+
+Guests can choose an optional edit password when first submitting availability.
+Later edits, renames, and deletions require that password on the public API.
+Passwords are stored as bcrypt hashes, never returned to clients, and kept only
+in memory during an edit in the browser. Password attempts are rate limited.
+
+If no password is set, only the admin can change the response. This also applies
+to existing guest responses created before passwords were supported. Adding a
+password to a request cannot claim or replace an existing response's password.
+The private admin listener can edit, rename, or delete any guest without their
+password and preserves password protection when editing.
+
+The timezone selector uses an explicit light surface so its selected value,
+dropdown icon, and menu remain readable on the white availability calendar.
+
+To run the guest-password integration tests against an isolated MongoDB instance:
+
+```bash
+cd server
+MEET_TEST_MONGO_URI=mongodb://127.0.0.1:37027 go test ./routes -run GuestPassword
+```
+
+The integration suite creates and removes a unique test database. Without
+`MEET_TEST_MONGO_URI`, only the password-check and rate-limit unit tests run.
 
 ## Architecture (target)
 

@@ -34,6 +34,9 @@ type SignUpResponse struct {
 	// Guest information
 	Name  string `json:"name" bson:"name,omitempty"`
 	Email string `json:"email" bson:"email,omitempty"`
+	// Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE.
+	PasswordHash      string `json:"-" bson:"passwordHash,omitempty"`
+	PasswordProtected bool   `json:"passwordProtected" bson:"-"`
 
 	// User information
 	UserId primitive.ObjectID `json:"userId" bson:"userId,omitempty"`
@@ -52,9 +55,9 @@ type Event struct {
 	OwnerName   *string `json:"ownerName" bson:"ownerName,omitempty"`
 	SenderName  *string `json:"senderName" bson:"senderName,omitempty"`
 	Name        string  `json:"name" bson:"name,omitempty"`
-	Description *string            `json:"description" bson:"description,omitempty"`
-	IsArchived  *bool              `json:"isArchived" bson:"isArchived,omitempty"`
-	IsDeleted   *bool              `json:"isDeleted" bson:"isDeleted,omitempty"`
+	Description *string `json:"description" bson:"description,omitempty"`
+	IsArchived  *bool   `json:"isArchived" bson:"isArchived,omitempty"`
+	IsDeleted   *bool   `json:"isDeleted" bson:"isDeleted,omitempty"`
 
 	Duration                 *float32             `json:"duration" bson:"duration,omitempty"`
 	Dates                    []primitive.DateTime `json:"dates" bson:"dates,omitempty"`

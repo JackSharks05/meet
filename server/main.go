@@ -32,6 +32,7 @@ import (
 	"schej.it/server/logger"
 	"schej.it/server/routes"
 	"schej.it/server/services/gcloud"
+	"schej.it/server/services/invitations"
 
 	swaggerfiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -134,6 +135,8 @@ func main() {
 
 	// Admin-only routes (account management, analytics, folders, API docs)
 	if isAdmin {
+		stopInvitations := invitations.Start()
+		defer stopInvitations()
 		routes.InitUser(apiRouter)
 		routes.InitAnalytics(apiRouter)
 		router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerfiles.Handler))

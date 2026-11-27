@@ -1,3 +1,4 @@
+// Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE.
 package models
 
 import "go.mongodb.org/mongo-driver/bson/primitive"
@@ -15,6 +16,9 @@ type Response struct {
 	// Guest information
 	Name  string `json:"name" bson:"name,omitempty"`
 	Email string `json:"email" bson:"email,omitempty"`
+	// Never serialize password hashes to either public or admin clients.
+	PasswordHash      string `json:"-" bson:"passwordHash,omitempty"`
+	PasswordProtected bool   `json:"passwordProtected" bson:"-"`
 
 	// User information
 	UserId primitive.ObjectID `json:"userId" bson:"userId,omitempty"`

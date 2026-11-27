@@ -1,3 +1,4 @@
+<!-- Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE. -->
 <template>
   <v-card
     :flat="dialog"
@@ -37,9 +38,6 @@
       ref="cardText"
       class="tw-relative tw-flex-1 tw-overflow-auto tw-px-4 tw-py-1 sm:tw-px-8"
     >
-      <AlertText v-if="edit && event?.ownerId == 0" class="tw-mb-4">
-        Anybody can edit this event because it was created while not signed in
-      </AlertText>
       <v-form
         ref="form"
         v-model="formValid"
@@ -236,8 +234,8 @@
 
         <div class="tw-flex tw-flex-col tw-gap-2">
           <ExpandableSection
-            v-if="(authUser || isAdminBuild) && !guestEvent"
-            label="Email reminders"
+            v-if="(authUser || isAdminBuild) && !edit"
+            label="Invite people"
             v-model="showEmailReminders"
             :auto-scroll="dialog"
           >
@@ -253,7 +251,7 @@
                 <template v-slot:header>
                   <div class="tw-flex tw-gap-1">
                     <div class="tw-text-very-dark-gray">
-                      Remind people to fill out the event
+                      Request availability by email
                     </div>
 
                     <v-tooltip
@@ -266,15 +264,15 @@
                         </v-icon>
                       </template>
                       <div>
-                        Reminder emails will be sent the day of event
-                        creation,<br />one day after, and three days after. You
-                        will also receive <br />an email when everybody has
-                        filled out the event.
+                        New invitees receive the poll link by email. After
+                        creating the poll, use Invite &amp; remind to add more
+                        people or manually remind those who have not responded.
                       </div>
                     </v-tooltip>
                   </div>
                 </template>
               </EmailInput>
+              <v-textarea v-model="inviteMessage" label="Personal message (optional)" outlined rows="2" counter="5000" />
             </div>
           </ExpandableSection>
 
@@ -475,7 +473,6 @@ import HelpDialog from "./HelpDialog.vue"
 import EmailInput from "./event/EmailInput.vue"
 import DatePicker from "@/components/DatePicker.vue"
 import SlideToggle from "./SlideToggle.vue"
-import AlertText from "@/components/AlertText.vue"
 import OverflowGradient from "@/components/OverflowGradient.vue"
 import { guestUserId } from "@/constants"
 import moment from "moment"
@@ -509,7 +506,6 @@ export default {
     DatePicker,
     SlideToggle,
     ExpandableSection,
-    AlertText,
     OverflowGradient,
   },
 
@@ -540,6 +536,7 @@ export default {
 
     // Email reminders
     showEmailReminders: false,
+    inviteMessage: "",
     emails: [], // For email reminders
 
     // Advanced options
@@ -655,6 +652,7 @@ export default {
       this.daysOnly = false
       this.selectedDateOption = "Specific dates"
       this.emails = []
+      this.inviteMessage = ""
       this.showAdvancedOptions = false
       this.blindAvailabilityEnabled = false
       this.sendEmailAfterXResponsesEnabled = false
@@ -738,7 +736,8 @@ export default {
           : this.notificationsEnabled,
         blindAvailabilityEnabled: this.blindAvailabilityEnabled,
         daysOnly: this.daysOnly,
-        remindees: this.emails,
+        remindees: this.edit ? undefined : this.emails,
+        inviteMessage: this.inviteMessage,
         type: type,
         sendEmailAfterXResponses: this.sendEmailAfterXResponsesEnabled
           ? parseInt(this.sendEmailAfterXResponses)
@@ -772,7 +771,8 @@ export default {
       if (!this.edit) {
         // Create new event on backend
         post("/events", payload)
-          .then(async ({ eventId, shortId }) => {
+          .then(async ({ eventId, shortId, invitationError }) => {
+            if (invitationError) this.showError(invitationError)
             if (this.authUser) {
               await this.setEventFolder({ eventId, folderId: this.folderId })
             }
@@ -797,7 +797,7 @@ export default {
           })
           .catch((err) => {
             this.showError(
-              "There was a problem creating that event! Please try again later."
+              err.parsed?.error || "There was a problem creating that event! Please try again later."
             )
             console.error(err)
           })
