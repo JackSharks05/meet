@@ -11,7 +11,7 @@
 
       <p>
         meet is a private, self-hosted availability poll. It is a fork of the
-        open-source
+        wonderful open-source
         <a
           href="https://github.com/schej-it/timeful.app"
           target="_blank"
@@ -26,21 +26,20 @@
       <p>
         When you respond to a poll, meet stores the name you enter and the time
         slots you mark. If a specific poll asks for it, it also stores the email
-        address you provide. That is all.
+        address you provide. If you want to edit your availability in the future, you can set an optional password: this is stored on jerver (salted bcrypt hash in DB, rate-limited).
       </p>
 
       <h2>Where it goes</h2>
       <p>
-        Responses are stored on a private, self-hosted server and are visible to
-        the person who created the poll. Nothing is sold or shared with anyone
+        Responses are stored on a private, self-hosted server (jerver) and are visible to
+        whoever has the link. Nothing is sold or shared with anyone
         else, and there are no advertising or analytics trackers on this site.
       </p>
 
       <h2>Your data</h2>
       <p>
-        You can update or remove your own response from a poll at any time. To
-        have a poll and its responses deleted entirely, contact the poll's
-        creator (meet [at] jackdehaan [dot] com).
+        You can update or remove your own response from a poll at any time (as long as you have your password). To
+        have your responses deleted without your password, contact the jack at (meet [at] jackdehaan [dot] com).
       </p>
 
       <div class="jdh-privacy__rule"></div>
