@@ -62,6 +62,7 @@ export default {
       try {
         const data = await get(`/events/${this.eventId}/invites`)
         this.list = data.invitations; this.mailConfigured = data.mailConfigured
+        this.$emit("loaded", this.list)
       } catch (err) { this.error = err.parsed?.error || "Could not load invitees." }
       finally { this.loading = false }
     },

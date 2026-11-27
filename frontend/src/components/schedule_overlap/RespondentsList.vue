@@ -268,6 +268,29 @@
       >
         * if needed
       </div>
+      <section
+        v-if="!maxHeight && isAdminBuild && !isGroup && (waitingFor.length || invitationsError)"
+        aria-label="Waiting for"
+        class="tw-mb-4 sm:tw-mb-6"
+      >
+        <div class="tw-mb-2 tw-flex tw-items-center tw-font-medium">
+          <div class="tw-mr-1 tw-text-lg">Waiting for</div>
+          <div v-if="!invitationsError" class="tw-font-normal">({{ waitingFor.length }})</div>
+        </div>
+        <div v-if="invitationsError" class="tw-text-sm tw-text-dark-gray">
+          Could not refresh invitees.
+          <button type="button" class="tw-underline" @click="$emit('refreshInvitations')">Retry</button>
+        </div>
+        <ul v-else class="!tw-pl-0">
+          <li v-for="invite in waitingFor" :key="invite.id || invite.email" class="tw-mb-2 tw-flex tw-items-start tw-gap-3 tw-text-sm">
+            <v-icon class="tw-ml-1 tw-mt-1" small color="#4F4F4F">mdi-clock-outline</v-icon>
+            <div class="tw-min-w-0 tw-break-all">
+              <div>{{ invite.greetingName || invite.email }}</div>
+              <div v-if="invite.greetingName" class="tw-text-xs tw-text-dark-gray">{{ invite.email }}</div>
+            </div>
+          </li>
+        </ul>
+      </section>
       <div
         v-if="!maxHeight && pendingUsers.length > 0"
         class="tw-mb-4 sm:tw-mb-6"
@@ -455,6 +478,8 @@ export default {
     maxHeight: { type: Number },
     isGroup: { type: Boolean, required: true },
     attendees: { type: Array, default: () => [] },
+    invitations: { type: Array, default: () => [] },
+    invitationsError: { type: Boolean, default: false },
     showCalendarEvents: { type: Boolean, required: true },
     responsesFormatted: { type: Map, required: true },
     timezone: { type: Object, required: true },
@@ -494,6 +519,12 @@ export default {
 
   computed: {
     ...mapState(["authUser"]),
+    isAdminBuild() {
+      return process.env.VUE_APP_ADMIN === "true"
+    },
+    waitingFor() {
+      return this.invitations.filter(invite => !invite.responded)
+    },
     allowExportCsv() {
       if (this.isGroup || this.isPhone) return false
 

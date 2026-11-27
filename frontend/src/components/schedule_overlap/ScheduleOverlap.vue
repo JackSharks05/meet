@@ -813,6 +813,8 @@
                   :isOwner="isOwner"
                   :isGroup="isGroup"
                   :attendees="event.attendees"
+                  :invitations="invitations"
+                  :invitations-error="invitationsError"
                   :showCalendarEvents.sync="showCalendarEvents"
                   :responsesFormatted="responsesFormatted"
                   :timezone="curTimezone"
@@ -830,6 +832,7 @@
                   @clickRespondent="clickRespondent"
                   @editGuestAvailability="editGuestAvailability"
                   @refreshEvent="refreshEvent"
+                  @refreshInvitations="$emit('refreshInvitations')"
                 />
               </template>
             </template>
@@ -933,6 +936,8 @@
                   :isOwner="isOwner"
                   :isGroup="isGroup"
                   :attendees="event.attendees"
+                  :invitations="invitations"
+                  :invitations-error="invitationsError"
                   :showCalendarEvents.sync="showCalendarEvents"
                   :responsesFormatted="responsesFormatted"
                   :timezone="curTimezone"
@@ -949,6 +954,7 @@
                   @clickRespondent="clickRespondent"
                   @editGuestAvailability="editGuestAvailability"
                   @refreshEvent="refreshEvent"
+                  @refreshInvitations="$emit('refreshInvitations')"
                 />
               </div>
             </div>
@@ -1082,6 +1088,8 @@ export default {
     curGuestId: { type: String, default: "" }, // Id of the current guest being edited
     guestPassword: { type: String, default: "" }, // In-memory credential for this edit only
     inviteToken: { type: String, default: "" },
+    invitations: { type: Array, default: () => [] },
+    invitationsError: { type: Boolean, default: false },
     addingAvailabilityAsGuest: { type: Boolean, default: false }, // Whether the signed in user is adding availability as a guest
 
     initialTimezone: { type: Object, default: () => ({}) },

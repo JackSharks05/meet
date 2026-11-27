@@ -69,7 +69,7 @@
         :event-id="event._id"
         @verified="beginGuestEdit"
       />
-      <InvitationManager v-if="isAdminBuild" v-model="invitationManager" :event-id="event._id" />
+      <InvitationManager v-if="isAdminBuild" v-model="invitationManager" :event-id="event._id" @loaded="updateInvitations" />
 
       <!-- Join sign up slot dialog-->
       <SignUpForSlotDialog
@@ -301,11 +301,14 @@
           :curGuestId="curGuestId"
           :guestPassword="guestEditPassword"
           :invite-token="invitationToken"
+          :invitations="invitations"
+          :invitations-error="invitationsError"
           :initial-timezone="initialTimezone"
           :addingAvailabilityAsGuest="addingAvailabilityAsGuest"
           @addAvailability="addAvailability"
           @addAvailabilityAsGuest="addAvailabilityAsGuest"
           @refreshEvent="refreshEvent"
+          @refreshInvitations="refreshInvitations"
           @highlightAvailabilityBtn="highlightAvailabilityBtn"
           @deleteAvailability="deleteAvailability"
           @setCurGuestId="(id) => (curGuestId = id)"
@@ -504,6 +507,10 @@ export default {
     webviewDialog: false,
     guestDialog: false,
     invitationManager: false,
+    invitations: [],
+    invitationsError: false,
+    invitationsLoading: false,
+    invitationRefreshTimer: null,
     invitedGuest: null,
     invitationToken: "",
     guestPasswordDialog: false,
@@ -726,6 +733,25 @@ export default {
       let sanitizedId = this.eventId.replaceAll(".", "")
       this.event = await get(`/events/${sanitizedId}`)
       processEvent(this.event)
+    },
+
+    updateInvitations(invitations) {
+      this.invitations = invitations
+      this.invitationsError = false
+    },
+
+    async refreshInvitations() {
+      if (!this.isAdminBuild || !this.event || this.invitationsLoading) return
+      const eventId = this.event._id
+      this.invitationsLoading = true
+      try {
+        const data = await get(`/events/${eventId}/invites`)
+        if (this.event?._id === eventId) this.updateInvitations(data.invitations)
+      } catch (_) {
+        if (this.event?._id === eventId) this.invitationsError = true
+      } finally {
+        this.invitationsLoading = false
+      }
     },
 
     /** Retry a failed initial load (from the "temporarily unavailable" notice). */
@@ -1815,6 +1841,7 @@ export default {
   },
 
   beforeDestroy() {
+    clearInterval(this.invitationRefreshTimer)
     window.removeEventListener("beforeunload", this.onBeforeUnload)
     window.removeEventListener("message", this.handleMessage)
     // for dev:
@@ -1825,8 +1852,18 @@ export default {
     isEditing(value) {
       if (!value) this.guestEditPassword = ""
     },
-    event() {
+    event(event, previousEvent) {
       if (this.event) {
+        if (this.isAdminBuild) {
+          if (event._id !== previousEvent?._id) {
+            this.invitations = []
+            this.invitationsError = false
+          }
+          this.refreshInvitations()
+          if (!this.invitationRefreshTimer) {
+            this.invitationRefreshTimer = setInterval(this.refreshInvitations, 15000)
+          }
+        }
         this.resetWeekOffset()
         this.$nextTick(() => {
           this.scheduleOverlapComponent = this.$refs.scheduleOverlap

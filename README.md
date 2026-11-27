@@ -34,6 +34,12 @@ On the tailnet admin site, expand **Invite people** when creating a poll, or ope
 email addresses and an optional message. Mensa's Meet book also has **Invite &
 remind** on each active poll, so people can be added after creation in either UI.
 
+The tailnet poll view also shows **Waiting for (N)** beneath responses, with each
+pending invitee's greeting name or email. It refreshes every 15 seconds, after a
+response is saved, and when the invitation dialog loads or changes its list.
+The section disappears once everyone has responded. Invitees are not listed on
+the public poll page.
+
 Use **Remind pending invitees** for everyone still awaiting a response, or an
 individual **Remind** / **Retry** button. Reminders are manual only. Responded
 invitees, queued messages, and messages queued in the last minute are skipped.
