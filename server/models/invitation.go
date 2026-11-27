@@ -16,6 +16,7 @@ type Invitation struct {
 	Message        string             `json:"message" bson:"message"`
 	Token          string             `json:"-" bson:"token"`
 	Responded      bool               `json:"responded" bson:"responded"`
+	Removed        bool               `json:"-" bson:"removed"`
 	Status         string             `json:"status" bson:"status"`
 	Kind           string             `json:"kind" bson:"kind"`
 	PendingMessage string             `json:"-" bson:"pendingMessage"`

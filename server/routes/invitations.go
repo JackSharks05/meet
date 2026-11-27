@@ -2,13 +2,17 @@
 package routes
 
 import (
+	"fmt"
 	"github.com/gin-gonic/gin"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"net/http"
 	"schej.it/server/db"
 	"schej.it/server/models"
 	emailsvc "schej.it/server/services/email"
 	"schej.it/server/services/invitations"
 	"schej.it/server/utils"
+	"strings"
 )
 
 func invitationEvent(c *gin.Context, write bool) *models.Event {
@@ -34,7 +38,7 @@ func listInvitations(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Could not load invitees."})
 		return
 	}
-	c.JSON(200, gin.H{"invitations": list, "mailConfigured": emailsvc.Enabled()})
+	c.JSON(200, gin.H{"invitations": list, "mailConfigured": emailsvc.Enabled(), "showWaitingFor": utils.Coalesce(event.ShowWaitingFor)})
 }
 
 func addInvitations(c *gin.Context) {
@@ -103,4 +107,100 @@ func lookupInvitation(c *gin.Context, admin bool) {
 		return
 	}
 	c.JSON(200, gin.H{"email": inv.Email, "greetingName": inv.GreetingName})
+}
+
+// Guest projections contain display names and opaque selection IDs only.
+func publicWaitingFor(c *gin.Context, admin bool) {
+	event := db.GetEventByEitherId(c.Param("eventId"))
+	if event == nil || utils.Coalesce(event.IsDeleted) || (utils.Coalesce(event.IsArchived) && !admin) {
+		c.JSON(404, gin.H{"error": "Poll not found."})
+		return
+	}
+	visible := utils.Coalesce(event.ShowWaitingFor)
+	list := make([]gin.H, 0)
+	if visible {
+		invites, err := invitations.List(c.Request.Context(), event)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Could not load the waiting list."})
+			return
+		}
+		for _, inv := range invites {
+			if inv.Responded {
+				continue
+			}
+			name := strings.TrimSpace(inv.GreetingName)
+			if name == "" {
+				name = fmt.Sprintf("Invited guest %d", len(list)+1)
+			}
+			list = append(list, gin.H{"id": inv.Id.Hex(), "greetingName": name})
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(200, gin.H{"invitations": list, "showWaitingFor": visible})
+}
+
+func setWaitingVisibility(c *gin.Context) {
+	event := invitationEvent(c, false)
+	if event == nil {
+		return
+	}
+	var payload struct {
+		ShowToGuests *bool `json:"showToGuests"`
+	}
+	if c.ShouldBindJSON(&payload) != nil || payload.ShowToGuests == nil {
+		c.JSON(400, gin.H{"error": "Choose whether guests can see the waiting list."})
+		return
+	}
+	if _, err := db.EventsCollection.UpdateByID(c.Request.Context(), event.Id, bson.M{"$set": bson.M{"showWaitingFor": *payload.ShowToGuests}}); err != nil {
+		c.JSON(500, gin.H{"error": "Could not save waiting list visibility."})
+		return
+	}
+	c.JSON(200, gin.H{"showWaitingFor": *payload.ShowToGuests})
+}
+
+func editInvitation(c *gin.Context) {
+	event := invitationEvent(c, false)
+	if event == nil {
+		return
+	}
+	id, err := primitive.ObjectIDFromHex(c.Param("invitationId"))
+	var payload struct {
+		GreetingName string `json:"greetingName"`
+	}
+	if err != nil || c.ShouldBindJSON(&payload) != nil || len(payload.GreetingName) > 200 {
+		c.JSON(400, gin.H{"error": "Enter a display name of at most 200 bytes."})
+		return
+	}
+	result, err := db.InvitationsCollection.UpdateOne(c.Request.Context(), bson.M{"_id": id, "eventId": event.Id, "removed": bson.M{"$ne": true}}, bson.M{"$set": bson.M{"greetingName": strings.TrimSpace(payload.GreetingName)}})
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not update the name."})
+		return
+	}
+	if result.MatchedCount == 0 {
+		c.JSON(404, gin.H{"error": "Invitee not found."})
+		return
+	}
+	c.JSON(200, gin.H{})
+}
+
+func removeInvitation(c *gin.Context) {
+	event := invitationEvent(c, false)
+	if event == nil {
+		return
+	}
+	id, err := primitive.ObjectIDFromHex(c.Param("invitationId"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid invitee."})
+		return
+	}
+	result, err := db.InvitationsCollection.UpdateOne(c.Request.Context(), bson.M{"_id": id, "eventId": event.Id, "removed": bson.M{"$ne": true}}, bson.M{"$set": bson.M{"removed": true, "status": "idle"}})
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not remove the invitee."})
+		return
+	}
+	if result.MatchedCount == 0 {
+		c.JSON(404, gin.H{"error": "Invitee not found."})
+		return
+	}
+	c.JSON(200, gin.H{})
 }

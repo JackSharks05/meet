@@ -2874,6 +2874,7 @@ export default {
           payload.email = guestPayload.email
           payload.password = guestPayload.password || ""
           payload.inviteToken = this.inviteToken
+          payload.waitingForId = guestPayload.waitingForId || ""
         }
       }
 

@@ -97,20 +97,25 @@ func importLegacy(ctx context.Context, event *models.Event) error {
 
 func syncResponded(ctx context.Context, event *models.Event) error {
 	emails := make([]string, 0)
+	ids := make([]primitive.ObjectID, 0)
 	for _, response := range db.GetEventResponses(event.Id.Hex()) {
-		if response.Response != nil && response.Response.Email != "" {
+		if response.Response != nil && !response.Response.InvitationId.IsZero() {
+			ids = append(ids, response.Response.InvitationId)
+		} else if response.Response != nil && response.Response.Email != "" {
 			emails = append(emails, strings.ToLower(strings.TrimSpace(response.Response.Email)))
 		}
 	}
 	for _, response := range event.SignUpResponses {
-		if response != nil && response.Email != "" {
+		if response != nil && !response.InvitationId.IsZero() {
+			ids = append(ids, response.InvitationId)
+		} else if response != nil && response.Email != "" {
 			emails = append(emails, strings.ToLower(strings.TrimSpace(response.Email)))
 		}
 	}
-	if len(emails) == 0 {
+	if len(emails) == 0 && len(ids) == 0 {
 		return nil
 	}
-	_, err := db.InvitationsCollection.UpdateMany(ctx, bson.M{"eventId": event.Id, "email": bson.M{"$in": emails}}, bson.M{"$set": bson.M{"responded": true}})
+	_, err := db.InvitationsCollection.UpdateMany(ctx, bson.M{"eventId": event.Id, "$or": bson.A{bson.M{"email": bson.M{"$in": emails}}, bson.M{"_id": bson.M{"$in": ids}}}}, bson.M{"$set": bson.M{"responded": true}})
 	return err
 }
 
@@ -121,7 +126,7 @@ func List(ctx context.Context, event *models.Event) ([]models.Invitation, error)
 	if err := syncResponded(ctx, event); err != nil {
 		return nil, err
 	}
-	cursor, err := db.InvitationsCollection.Find(ctx, bson.M{"eventId": event.Id}, options.Find().SetSort(bson.D{{Key: "email", Value: 1}}))
+	cursor, err := db.InvitationsCollection.Find(ctx, bson.M{"eventId": event.Id, "removed": bson.M{"$ne": true}}, options.Find().SetSort(bson.D{{Key: "email", Value: 1}}))
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +164,16 @@ func Add(ctx context.Context, event *models.Event, inputs []Input) (Result, erro
 		if update.UpsertedCount == 1 {
 			result.Queued++
 		} else {
-			result.Skipped++
+			// Restore removed invitees without reusing their old personal link.
+			restored, err := db.InvitationsCollection.UpdateOne(ctx, bson.M{"eventId": event.Id, "email": inv.Email, "removed": true}, bson.M{"$set": bson.M{"removed": false, "responded": false, "greetingName": inv.GreetingName, "message": inv.Message, "token": inv.Token, "status": "pending", "kind": "invite", "queuedAt": inv.QueuedAt, "error": "", "pendingMessage": ""}, "$unset": bson.M{"lastSentAt": "", "leaseUntil": ""}})
+			if err != nil {
+				return result, err
+			}
+			if restored.ModifiedCount == 1 {
+				result.Queued++
+			} else {
+				result.Skipped++
+			}
 		}
 	}
 	if err := syncResponded(ctx, event); err != nil {
@@ -202,7 +216,7 @@ func Remind(ctx context.Context, event *models.Event, emails []string, message s
 		now := time.Now().UTC()
 		cutoff := now.Add(-time.Minute)
 		filter := bson.M{
-			"_id": inv.Id, "responded": false,
+			"_id": inv.Id, "responded": false, "removed": bson.M{"$ne": true},
 			"status":   bson.M{"$nin": bson.A{"pending", "sending"}},
 			"queuedAt": bson.M{"$lt": cutoff},
 			"$or":      bson.A{bson.M{"lastSentAt": nil}, bson.M{"lastSentAt": bson.M{"$lt": cutoff}}},
@@ -240,7 +254,7 @@ func Lookup(ctx context.Context, eventId primitive.ObjectID, token string) (*mod
 		return nil, mongo.ErrNoDocuments
 	}
 	var inv models.Invitation
-	err := db.InvitationsCollection.FindOne(ctx, bson.M{"eventId": eventId, "token": token}).Decode(&inv)
+	err := db.InvitationsCollection.FindOne(ctx, bson.M{"eventId": eventId, "token": token, "removed": bson.M{"$ne": true}}).Decode(&inv)
 	return &inv, err
 }
 
@@ -256,7 +270,7 @@ func DispatchOne(ctx context.Context, deliver Deliver) (bool, error) {
 		return false, err
 	}
 	var inv models.Invitation
-	err = db.InvitationsCollection.FindOneAndUpdate(ctx, bson.M{"status": "pending", "responded": false}, bson.M{"$set": bson.M{"status": "sending", "leaseUntil": now.Add(2 * time.Minute)}}, options.FindOneAndUpdate().SetSort(bson.D{{Key: "queuedAt", Value: 1}}).SetReturnDocument(options.After)).Decode(&inv)
+	err = db.InvitationsCollection.FindOneAndUpdate(ctx, bson.M{"status": "pending", "responded": false, "removed": bson.M{"$ne": true}}, bson.M{"$set": bson.M{"status": "sending", "leaseUntil": now.Add(2 * time.Minute)}}, options.FindOneAndUpdate().SetSort(bson.D{{Key: "queuedAt", Value: 1}}).SetReturnDocument(options.After)).Decode(&inv)
 	if err == mongo.ErrNoDocuments {
 		return false, nil
 	}

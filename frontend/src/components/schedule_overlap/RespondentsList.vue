@@ -269,7 +269,7 @@
         * if needed
       </div>
       <section
-        v-if="!maxHeight && isAdminBuild && !isGroup && (waitingFor.length || invitationsError)"
+        v-if="!maxHeight && (isAdminBuild || event.showWaitingFor) && !isGroup && (waitingFor.length || invitationsError)"
         aria-label="Waiting for"
         class="tw-mb-4 sm:tw-mb-6"
       >
@@ -286,7 +286,7 @@
             <v-icon class="tw-ml-1 tw-mt-1" small color="#4F4F4F">mdi-clock-outline</v-icon>
             <div class="tw-min-w-0 tw-break-all">
               <div>{{ invite.greetingName || invite.email }}</div>
-              <div v-if="invite.greetingName" class="tw-text-xs tw-text-dark-gray">{{ invite.email }}</div>
+              <div v-if="isAdminBuild && invite.greetingName && invite.email" class="tw-text-xs tw-text-dark-gray">{{ invite.email }}</div>
             </div>
           </li>
         </ul>

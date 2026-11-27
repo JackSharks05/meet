@@ -38,18 +38,32 @@
               solo
             ></v-text-field>
             <v-text-field
-              v-if="event.collectEmails || invitation"
-              v-model="email"
+                v-model="email"
               :readonly="!!invitation"
               @keyup.enter="submit"
               :rules="emailRules"
-              placeholder="Enter your email..."
-              :hint="invitation ? 'This email links your response to your invitation.' : 'The event creator is collecting email addresses.'"
+              :label="event.collectEmails || invitation ? 'Email' : 'Email (optional)'"
+            :aria-label="event.collectEmails || invitation ? 'Email' : 'Email (optional)'"
+            placeholder="Enter your email..."
+              :hint="invitation ? 'This email links your response to your invitation.' : (event.collectEmails ? 'The event creator is collecting email addresses.' : 'Email is optional. Use your invited email to link your response.')"
               persistent-hint
               solo
             ></v-text-field>
           </div>
 
+          <v-select
+            v-if="!invitation && waitingFor.length && !authUser"
+            v-model="waitingForId"
+            :items="waitingFor"
+            item-text="greetingName"
+            item-value="id"
+            label="Are you on the waiting list? (optional)"
+            aria-label="Are you on the waiting list? (optional)"
+            hint="Choose yourself to mark your invitation as answered."
+            persistent-hint
+            clearable
+            solo
+          />
           <v-text-field
             v-if="!authUser"
             v-model="password"
@@ -111,6 +125,7 @@ export default {
     event: { type: Object, required: true },
     signUpBlock: { type: Object, required: true },
     invitation: { type: Object, default: null },
+    waitingFor: { type: Array, default: () => [] },
   },
 
   data() {
@@ -119,6 +134,7 @@ export default {
       name: this.invitation?.greetingName || "",
       email: this.invitation?.email || "",
       password: "",
+      waitingForId: null,
       passwordRules: [(value) => new TextEncoder().encode(value || "").length <= 72 || "Password is too long. Try a shorter one."],
       nameRules: [],
       emailRules: [],
@@ -141,14 +157,14 @@ export default {
         //   !this.signUpBlock.respondents.includes(name) || "Name already taken",
       ]
       this.emailRules = [
-        (email) => !!email || "Email is required",
-        (email) => !!validateEmail(email) || "Invalid email",
+        (email) => !(this.event.collectEmails || this.invitation) || !!email || "Email is required",
+        (email) => !email || !!validateEmail(email) || "Invalid email",
       ]
 
       this.$nextTick(() => {
         if (!this.$refs.form.validate()) return
 
-        this.$emit("submit", { name: this.name, email: this.email, password: this.password })
+        this.$emit("submit", { name: this.name, email: this.email, password: this.password, waitingForId: this.waitingForId || "" })
         this.password = ""
       })
     },
@@ -162,6 +178,7 @@ export default {
       }
     },
     value() {
+      this.waitingForId = null
       this.password = ""
       if (this.value) {
         this.name = this.invitation?.greetingName || ""

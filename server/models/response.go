@@ -17,8 +17,9 @@ type Response struct {
 	Name  string `json:"name" bson:"name,omitempty"`
 	Email string `json:"email" bson:"email,omitempty"`
 	// Never serialize password hashes to either public or admin clients.
-	PasswordHash      string `json:"-" bson:"passwordHash,omitempty"`
-	PasswordProtected bool   `json:"passwordProtected" bson:"-"`
+	PasswordHash      string             `json:"-" bson:"passwordHash,omitempty"`
+	PasswordProtected bool               `json:"passwordProtected" bson:"-"`
+	InvitationId      primitive.ObjectID `json:"-" bson:"invitationId,omitempty"`
 
 	// User information
 	UserId primitive.ObjectID `json:"userId" bson:"userId,omitempty"`

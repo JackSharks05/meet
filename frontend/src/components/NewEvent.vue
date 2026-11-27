@@ -272,6 +272,8 @@
                   </div>
                 </template>
               </EmailInput>
+              <v-text-field v-for="email in emails" :key="email" v-model="inviteNames[email]" :label="`Name for ${email} (optional)`" maxlength="200" outlined dense />
+              <v-checkbox v-model="showWaitingFor" label="Show Waiting for to guests" hint="Only display names are shared; email addresses stay private." persistent-hint />
               <v-textarea v-model="inviteMessage" label="Personal message (optional)" outlined rows="2" counter="5000" />
             </div>
           </ExpandableSection>
@@ -537,6 +539,8 @@ export default {
     // Email reminders
     showEmailReminders: false,
     inviteMessage: "",
+    inviteNames: {},
+    showWaitingFor: false,
     emails: [], // For email reminders
 
     // Advanced options
@@ -653,6 +657,8 @@ export default {
       this.selectedDateOption = "Specific dates"
       this.emails = []
       this.inviteMessage = ""
+      this.inviteNames = {}
+      this.showWaitingFor = false
       this.showAdvancedOptions = false
       this.blindAvailabilityEnabled = false
       this.sendEmailAfterXResponsesEnabled = false
@@ -736,7 +742,8 @@ export default {
           : this.notificationsEnabled,
         blindAvailabilityEnabled: this.blindAvailabilityEnabled,
         daysOnly: this.daysOnly,
-        remindees: this.edit ? undefined : this.emails,
+        invites: this.edit ? undefined : this.emails.map(email => ({ email, greetingName: this.inviteNames[email] || "", message: this.inviteMessage })),
+        showWaitingFor: this.edit ? undefined : this.showWaitingFor,
         inviteMessage: this.inviteMessage,
         type: type,
         sendEmailAfterXResponses: this.sendEmailAfterXResponsesEnabled

@@ -134,6 +134,11 @@ admin web container with the commands above, deploy the public Vue build to
 Vercel, then rebuild/sync Mensa. Mensa needs the new `/api/meet/events/[id]/invites`
 and `/reminders` routes as well as its updated Meet widget; its `MEET_API_URL`
 must point to the private Go listener (`http://localhost:3003/api` by default).
+For guest-visible waiting lists, include Mensa's `/waiting-for` and
+`/invites/[invitationId]` routes too. Rebuild both Go listeners, both Vue builds,
+and Mensa. No new secrets or manual migration are required. Existing polls keep
+their waiting lists private until the operator enables sharing. Public poll and
+response APIs now omit collected email addresses; the admin API retains them.
 
 The admin process sends queued invitations using the existing `SMTP_*` settings.
 Check `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_PORT` (587 by default), and

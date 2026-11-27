@@ -41,13 +41,14 @@ func InitEvents(router *gin.RouterGroup, admin bool) {
 	// the `admin` flag so archived polls 404 on the public listener but stay live
 	// on the admin/tailnet one. Added by Jack de Haan, 2026 (meet fork of Timeful).
 	eventRouter.GET("/:eventId", func(c *gin.Context) { getEvent(c, admin) })
-	eventRouter.GET("/:eventId/responses", getResponses)
+	eventRouter.GET("/:eventId/responses", func(c *gin.Context) { getResponses(c, admin) })
 	eventRouter.POST("/:eventId/response", func(c *gin.Context) { updateEventResponse(c, admin) })
 	eventRouter.DELETE("/:eventId/response", func(c *gin.Context) { deleteEventResponse(c, admin) })
 	eventRouter.POST("/:eventId/rename-user", func(c *gin.Context) { renameUser(c, admin) })
 	eventRouter.POST("/:eventId/verify-guest", func(c *gin.Context) { verifyGuestPassword(c, admin) })
 	eventRouter.POST("/:eventId/responded", userResponded)
 	eventRouter.GET("/:eventId/invitation", func(c *gin.Context) { lookupInvitation(c, admin) })
+	eventRouter.GET("/:eventId/waiting-for", func(c *gin.Context) { publicWaitingFor(c, admin) })
 
 	if !admin {
 		return
@@ -65,6 +66,9 @@ func InitEvents(router *gin.RouterGroup, admin bool) {
 	eventRouter.GET("", listOperatorEvents)
 	eventRouter.GET("/:eventId/invites", listInvitations)
 	eventRouter.POST("/:eventId/invites", addInvitations)
+	eventRouter.PATCH("/:eventId/invites/:invitationId", editInvitation)
+	eventRouter.DELETE("/:eventId/invites/:invitationId", removeInvitation)
+	eventRouter.PUT("/:eventId/waiting-for", setWaitingVisibility)
 	eventRouter.POST("/:eventId/reminders", remindInvitations)
 	eventRouter.DELETE("/:eventId", deleteOperatorEvent)
 	// editEvent is also auth-free on the tailnet — the operator has no meet
@@ -101,8 +105,9 @@ func createEvent(c *gin.Context) {
 
 		// Rich invites: each can carry a greeting name + custom message appended
 		// to the invite. Preferred over the plain Remindees list when present.
-		Invites       []invitations.Input `json:"invites"`
-		InviteMessage string              `json:"inviteMessage"`
+		Invites        []invitations.Input `json:"invites"`
+		InviteMessage  string              `json:"inviteMessage"`
+		ShowWaitingFor *bool               `json:"showWaitingFor"`
 
 		// Only for specific times for specific dates events
 		HasSpecificTimes *bool                `json:"hasSpecificTimes"`
@@ -154,6 +159,7 @@ func createEvent(c *gin.Context) {
 		OwnerId:                  ownerId,
 		OwnerName:                payload.OwnerName,
 		SenderName:               payload.SenderName,
+		ShowWaitingFor:           payload.ShowWaitingFor,
 		CreatorPosthogId:         payload.CreatorPosthogId,
 		Name:                     payload.Name,
 		Duration:                 payload.Duration,
@@ -497,7 +503,7 @@ func editEvent(c *gin.Context) {
 			"_id": event.Id,
 		},
 		bson.M{
-			"$set": event,
+			"$set": eventWithoutWaitingVisibility(event),
 		},
 	)
 
@@ -593,6 +599,22 @@ func getEvent(c *gin.Context, admin bool) {
 		event.Attendees = &attendees
 	}
 
+	// Invitation and collected email addresses are private even when names are shared.
+	if !admin {
+		event.Remindees = nil
+		for _, response := range responsesMap {
+			response.Email = ""
+			if response.User != nil {
+				response.User.Email = ""
+			}
+		}
+		for _, response := range event.SignUpResponses {
+			response.Email = ""
+			if response.User != nil {
+				response.User.Email = ""
+			}
+		}
+	}
 	// Create a copy of the event with responses in map format
 	c.JSON(http.StatusOK, event)
 }
@@ -605,7 +627,7 @@ func getEvent(c *gin.Context, admin bool) {
 // @Param timeMax query string true "Upper bound for end time to filter availability by"
 // @Success 200 {object} map[string]models.Response
 // @Router /events/{eventId}/responses [get]
-func getResponses(c *gin.Context) {
+func getResponses(c *gin.Context, admin bool) {
 	// Bind query parameters
 	payload := struct {
 		TimeMin time.Time `form:"timeMin" binding:"required"`
@@ -629,6 +651,12 @@ func getResponses(c *gin.Context) {
 
 	// Filter availability slice based on timeMin and timeMax
 	for userId, response := range responsesMap {
+		if !admin {
+			response.Email = ""
+			if response.User != nil {
+				response.User.Email = ""
+			}
+		}
 		subsetAvailability := make([]primitive.DateTime, 0)
 		for _, timestamp := range response.Availability {
 			if timestamp.Time().Compare(payload.TimeMin) >= 0 && timestamp.Time().Compare(payload.TimeMax) <= 0 {
@@ -672,11 +700,12 @@ func updateEventResponse(c *gin.Context, admin bool) {
 		IfNeeded     []primitive.DateTime `json:"ifNeeded"`
 
 		// Guest information
-		Guest       *bool  `json:"guest" binding:"required"`
-		Name        string `json:"name"`
-		Email       string `json:"email"`
-		Password    string `json:"password"`
-		InviteToken string `json:"inviteToken"`
+		Guest        *bool  `json:"guest" binding:"required"`
+		Name         string `json:"name"`
+		Email        string `json:"email"`
+		Password     string `json:"password"`
+		InviteToken  string `json:"inviteToken"`
+		WaitingForId string `json:"waitingForId"`
 
 		// Calendar availability variables for Availability Groups feature
 		UseCalendarAvailability *bool                                        `json:"useCalendarAvailability"`
@@ -705,6 +734,7 @@ func updateEventResponse(c *gin.Context, admin bool) {
 	eventResponses := db.GetEventResponses(event.Id.Hex())
 
 	// Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE.
+	var invitationId primitive.ObjectID
 	if payload.InviteToken != "" {
 		inv, err := invitations.Lookup(c.Request.Context(), event.Id, payload.InviteToken)
 		if err != nil {
@@ -712,6 +742,19 @@ func updateEventResponse(c *gin.Context, admin bool) {
 			return
 		}
 		payload.Email = inv.Email
+		invitationId = inv.Id
+	} else if payload.WaitingForId != "" {
+		selectedId, err := primitive.ObjectIDFromHex(payload.WaitingForId)
+		if err != nil || (!admin && !utils.Coalesce(event.ShowWaitingFor)) {
+			c.JSON(400, gin.H{"error": "This waiting list selection is unavailable. Reload the poll and try again."})
+			return
+		}
+		var inv models.Invitation
+		if err := db.InvitationsCollection.FindOne(c.Request.Context(), bson.M{"_id": selectedId, "eventId": event.Id, "removed": bson.M{"$ne": true}, "responded": false}).Decode(&inv); err != nil {
+			c.JSON(400, gin.H{"error": "This person is no longer waiting. Reload the poll and try again."})
+			return
+		}
+		invitationId = inv.Id
 	}
 	// Authenticate before changing availability, sign-up blocks, or notifications.
 	guestHash := ""
@@ -745,6 +788,7 @@ func updateEventResponse(c *gin.Context, admin bool) {
 			response = models.Response{
 				Name:         payload.Name,
 				PasswordHash: guestHash,
+				InvitationId: invitationId,
 				Email:        payload.Email,
 				Availability: payload.Availability,
 				IfNeeded:     payload.IfNeeded,
@@ -826,6 +870,15 @@ func updateEventResponse(c *gin.Context, admin bool) {
 
 		// Update event responses
 		if userHasResponded {
+			if response.InvitationId.IsZero() {
+				response.InvitationId = eventResponses[idx].Response.InvitationId
+			}
+			if response.Email == "" {
+				response.Email = eventResponses[idx].Response.Email
+			}
+			if invitationId.IsZero() {
+				invitationId = response.InvitationId
+			}
 			_, err := db.EventResponsesCollection.UpdateOne(context.Background(), bson.M{
 				"_id": eventResponses[idx].Id,
 			}, bson.M{
@@ -862,6 +915,7 @@ func updateEventResponse(c *gin.Context, admin bool) {
 
 			response = models.SignUpResponse{
 				PasswordHash:   guestHash,
+				InvitationId:   invitationId,
 				SignUpBlockIds: payload.SignUpBlockIds,
 				Name:           payload.Name,
 				Email:          payload.Email,
@@ -883,6 +937,17 @@ func updateEventResponse(c *gin.Context, admin bool) {
 
 		// Check if user has responded to event before (edit response) or not (new response)
 		_, userHasResponded = event.SignUpResponses[userIdString]
+		if userHasResponded {
+			if response.InvitationId.IsZero() {
+				response.InvitationId = event.SignUpResponses[userIdString].InvitationId
+			}
+			if response.Email == "" {
+				response.Email = event.SignUpResponses[userIdString].Email
+			}
+			if invitationId.IsZero() {
+				invitationId = response.InvitationId
+			}
+		}
 
 		// Update event responses
 		if event.SignUpResponses == nil {
@@ -1002,14 +1067,23 @@ func updateEventResponse(c *gin.Context, admin bool) {
 	_, err := db.EventsCollection.UpdateByID(
 		context.Background(),
 		event.Id,
-		bson.M{"$set": event},
+		bson.M{"$set": eventWithoutWaitingVisibility(event)},
 	)
 	if err != nil {
 		logger.StdErr.Panicln(err)
 	}
 
-	if err := invitations.MarkResponded(c.Request.Context(), event.Id, payload.Email, payload.InviteToken); err != nil {
-		logger.StdErr.Printf("invitation response tracking: %v", err)
+	// An explicit invitation identity takes precedence over a contact email.
+	if invitationId.IsZero() {
+		if err := invitations.MarkResponded(c.Request.Context(), event.Id, payload.Email, payload.InviteToken); err != nil {
+			logger.StdErr.Printf("invitation response tracking: %v", err)
+		}
+	}
+	if !invitationId.IsZero() {
+		_, err := db.InvitationsCollection.UpdateOne(c.Request.Context(), bson.M{"_id": invitationId, "eventId": event.Id, "removed": bson.M{"$ne": true}}, bson.M{"$set": bson.M{"responded": true}})
+		if err != nil {
+			logger.StdErr.Printf("waiting list response tracking: %v", err)
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{})
 }
@@ -1120,7 +1194,7 @@ func deleteEventResponse(c *gin.Context, admin bool) {
 		context.Background(),
 		event.Id,
 		bson.M{
-			"$set": event,
+			"$set": eventWithoutWaitingVisibility(event),
 		},
 	)
 	if err != nil {
@@ -1248,7 +1322,7 @@ func userResponded(c *gin.Context) {
 
 	// Update event in database
 	db.EventsCollection.UpdateByID(context.Background(), event.Id, bson.M{
-		"$set": event,
+		"$set": eventWithoutWaitingVisibility(event),
 	})
 
 	// Email owner of event if all remindees have responded
@@ -1835,4 +1909,12 @@ func freeArchiveSlug(base string) string {
 			return candidate
 		}
 	}
+}
+
+// Full event snapshots must not undo a concurrent privacy toggle. Visibility
+// is written only by the dedicated admin setting endpoint (or initial insert).
+func eventWithoutWaitingVisibility(event *models.Event) models.Event {
+	snapshot := *event
+	snapshot.ShowWaitingFor = nil
+	return snapshot
 }

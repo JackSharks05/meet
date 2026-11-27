@@ -35,8 +35,9 @@ type SignUpResponse struct {
 	Name  string `json:"name" bson:"name,omitempty"`
 	Email string `json:"email" bson:"email,omitempty"`
 	// Modified by Jack de Haan, 2026-11-27 (meet fork of Timeful). See NOTICE.
-	PasswordHash      string `json:"-" bson:"passwordHash,omitempty"`
-	PasswordProtected bool   `json:"passwordProtected" bson:"-"`
+	PasswordHash      string             `json:"-" bson:"passwordHash,omitempty"`
+	PasswordProtected bool               `json:"passwordProtected" bson:"-"`
+	InvitationId      primitive.ObjectID `json:"-" bson:"invitationId,omitempty"`
 
 	// User information
 	UserId primitive.ObjectID `json:"userId" bson:"userId,omitempty"`
@@ -101,7 +102,8 @@ type Event struct {
 	CalendarEventId string         `json:"calendarEventId" bson:"calendarEventId,omitempty"`
 
 	// Remindees
-	Remindees *[]Remindee `json:"remindees" bson:"remindees,omitempty"`
+	Remindees      *[]Remindee `json:"remindees" bson:"remindees,omitempty"`
+	ShowWaitingFor *bool       `json:"showWaitingFor" bson:"showWaitingFor,omitempty"`
 
 	// Attendees for an availability group (fetched from Attendees collection)
 	Attendees *[]Attendee `json:"attendees" bson:"-"`

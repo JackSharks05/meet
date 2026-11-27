@@ -61,6 +61,7 @@
         :event="event"
         :respondents="Object.keys(event.responses)"
         :invitation="invitedGuest"
+        :waiting-for="invitations.filter(invite => !invite.responded).map(invite => ({ ...invite, greetingName: invite.greetingName || invite.email }))"
       />
 
       <GuestPasswordDialog
@@ -77,6 +78,7 @@
         v-model="signUpForSlotDialog"
         :signUpBlock="currSignUpBlock"
         :invitation="invitedGuest"
+        :waiting-for="invitations.filter(invite => !invite.responded).map(invite => ({ ...invite, greetingName: invite.greetingName || invite.email }))"
         @submit="signUpForBlock"
         :event="event"
       />
@@ -735,18 +737,19 @@ export default {
       processEvent(this.event)
     },
 
-    updateInvitations(invitations) {
-      this.invitations = invitations
+    updateInvitations(data) {
+      this.invitations = data.invitations
+      this.$set(this.event, "showWaitingFor", !!data.showWaitingFor)
       this.invitationsError = false
     },
 
     async refreshInvitations() {
-      if (!this.isAdminBuild || !this.event || this.invitationsLoading) return
+      if (!this.event || this.invitationsLoading) return
       const eventId = this.event._id
       this.invitationsLoading = true
       try {
-        const data = await get(`/events/${eventId}/invites`)
-        if (this.event?._id === eventId) this.updateInvitations(data.invitations)
+        const data = await get(`/events/${eventId}/${this.isAdminBuild ? "invites" : "waiting-for"}`)
+        if (this.event?._id === eventId) this.updateInvitations(data)
       } catch (_) {
         if (this.event?._id === eventId) this.invitationsError = true
       } finally {
@@ -1854,15 +1857,13 @@ export default {
     },
     event(event, previousEvent) {
       if (this.event) {
-        if (this.isAdminBuild) {
-          if (event._id !== previousEvent?._id) {
-            this.invitations = []
-            this.invitationsError = false
-          }
-          this.refreshInvitations()
-          if (!this.invitationRefreshTimer) {
-            this.invitationRefreshTimer = setInterval(this.refreshInvitations, 15000)
-          }
+        if (event._id !== previousEvent?._id) {
+          this.invitations = []
+          this.invitationsError = false
+        }
+        this.refreshInvitations()
+        if (!this.invitationRefreshTimer) {
+          this.invitationRefreshTimer = setInterval(this.refreshInvitations, 15000)
         }
         this.resetWeekOffset()
         this.$nextTick(() => {

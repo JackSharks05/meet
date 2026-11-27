@@ -34,11 +34,20 @@ On the tailnet admin site, expand **Invite people** when creating a poll, or ope
 email addresses and an optional message. Mensa's Meet book also has **Invite &
 remind** on each active poll, so people can be added after creation in either UI.
 
-The tailnet poll view also shows **Waiting for (N)** beneath responses, with each
-pending invitee's greeting name or email. It refreshes every 15 seconds, after a
-response is saved, and when the invitation dialog loads or changes its list.
-The section disappears once everyone has responded. Invitees are not listed on
-the public poll page.
+The poll view shows **Waiting for (N)** beneath responses. In Meet and Mensa,
+**Show Waiting for to guests** shares display names on the public poll; this is
+off by default. Guest projections never contain invitee emails, personal tokens,
+messages, or delivery details. Unnamed invitees receive a generic display label.
+Admins can add or edit display names and remove people from the waiting list.
+Removal cancels queued reminders, invalidates the personal link, and keeps any
+availability. Removed people can be explicitly re-invited later.
+
+The list refreshes every 15 seconds, after a response is saved, and when the
+invitation dialog changes. Email invitation links identify the recipient
+automatically. Guests on a generic link can select themselves from a shared
+waiting list, or enter their invited email when the list is private. Selection
+is self-identification, not verified identity; it never unlocks an existing
+password-protected response. The section hides once nobody is waiting.
 
 Use **Remind pending invitees** for everyone still awaiting a response, or an
 individual **Remind** / **Retry** button. Reminders are manual only. Responded
@@ -52,8 +61,8 @@ availability with the invitation. The edit password remains separate: having an
 invitation link cannot unlock an existing guest's response.
 
 The admin Go process dispatches a persistent MongoDB `eventInvitations` queue;
-the public listener exposes neither recipient lists nor invitation/reminder
-actions. Configure `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, and optionally
+the public listener exposes only the opted-in display names, never the private
+recipient list or invitation/reminder actions. Configure `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, and optionally
 `SMTP_PORT` (default 587), `SMTP_FROM`, `SMTP_FROM_NAME`, and `PUBLIC_BASE_URL`.
 Existing poll invitees are imported without automatically sending mail. No
 Google Cloud Tasks or automatic reminder schedule is used.
