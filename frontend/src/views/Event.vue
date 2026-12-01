@@ -289,6 +289,21 @@
           />
         </div>
 
+        <div v-if="isAdminBuild && !isGroup" class="tw-mb-5">
+          <v-switch
+            :input-value="!!event.allowAnonymousEditing"
+            :loading="savingAnonymousEditing"
+            :disabled="savingAnonymousEditing"
+            label="Allow anonymous editing of anyone's availability"
+            hint="Anyone with the poll link can edit any response without a password. Turn off to restore password protection."
+            persistent-hint
+            @change="setAnonymousEditing"
+          />
+        </div>
+        <p v-if="event.allowAnonymousEditing && !isGroup" class="tw-mb-4 tw-text-sm" role="status">
+          Anyone with this poll link can edit anyone's availability without a password.
+        </p>
+
         <!-- Calendar -->
 
         <ScheduleOverlap
@@ -444,7 +459,7 @@ import {
   timezoneObservesDST,
 } from "@/utils"
 import { isBetween } from "@/utils/general_utils"
-import { validateEmail } from "@/utils"
+import { validateEmail, put } from "@/utils"
 import { mapActions, mapState, mapMutations } from "vuex"
 import dayjs from "dayjs"
 import utcPlugin from "dayjs/plugin/utc"
@@ -519,6 +534,7 @@ export default {
     guestToUnlock: "",
     guestEditPassword: "",
     savingGuest: false,
+    savingAnonymousEditing: false,
     signUpForSlotDialog: false,
     editEventDialog: false,
     invitationDialog: false,
@@ -740,7 +756,27 @@ export default {
     updateInvitations(data) {
       this.invitations = data.invitations
       this.$set(this.event, "showWaitingFor", !!data.showWaitingFor)
+      if (typeof data.allowAnonymousEditing === "boolean") {
+        this.$set(this.event, "allowAnonymousEditing", data.allowAnonymousEditing)
+      }
       this.invitationsError = false
+    },
+
+    async setAnonymousEditing(enabled) {
+      if (this.savingAnonymousEditing) return
+      const previous = this.event.allowAnonymousEditing
+      this.savingAnonymousEditing = true
+      this.$set(this.event, "allowAnonymousEditing", enabled)
+      try {
+        const data = await put(`/events/${this.event._id}/anonymous-editing`, { enabled })
+        this.$set(this.event, "allowAnonymousEditing", data.allowAnonymousEditing)
+      } catch (err) {
+        this.$set(this.event, "allowAnonymousEditing", previous)
+        this.showError(err.parsed?.error || "Could not save anonymous editing.")
+        await this.refreshInvitations()
+      } finally {
+        this.savingAnonymousEditing = false
+      }
     },
 
     async refreshInvitations() {
@@ -836,7 +872,7 @@ export default {
     },
     requestGuestEdit(name) {
       this.guestEditPassword = ""
-      if (this.isAdminBuild) {
+      if (this.isAdminBuild || this.event.allowAnonymousEditing) {
         this.beginGuestEdit({ name, password: "" })
       } else if (!this.event.responses[name]?.passwordProtected) {
         this.showError("Only the admin can change this response because no edit password was set.")
@@ -878,6 +914,7 @@ export default {
             name: this.curGuestId,
             email: this.event.responses[this.curGuestId].email,
             password: this.guestEditPassword,
+            responseId: (this.isAdminBuild || this.event.allowAnonymousEditing) ? this.curGuestId : "",
           })
         } else {
           this.guestDialog = true

@@ -62,7 +62,7 @@
             label="Edit password (optional)"
             type="password"
             autocomplete="new-password"
-            hint="Keep this password to edit your response later. If you leave it blank, only the admin can make changes."
+            :hint="event.allowAnonymousEditing ? 'Anyone can currently edit responses. This password applies if the admin turns anonymous editing off.' : 'Keep this password to edit your response later. If you leave it blank, only the admin can make changes.'"
             persistent-hint
             solo
             @keyup.enter="submit"

@@ -104,6 +104,8 @@ type Event struct {
 	// Remindees
 	Remindees      *[]Remindee `json:"remindees" bson:"remindees,omitempty"`
 	ShowWaitingFor *bool       `json:"showWaitingFor" bson:"showWaitingFor,omitempty"`
+	// Modified by Jack de Haan, 2026-12-01. Only the admin listener may change this setting.
+	AllowAnonymousEditing *bool `json:"allowAnonymousEditing" bson:"allowAnonymousEditing,omitempty"`
 
 	// Attendees for an availability group (fetched from Attendees collection)
 	Attendees *[]Attendee `json:"attendees" bson:"-"`

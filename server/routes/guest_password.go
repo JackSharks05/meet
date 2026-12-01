@@ -133,7 +133,7 @@ func verifyGuestPassword(c *gin.Context, admin bool) {
 		c.JSON(http.StatusNotFound, responses.Error{Error: errsGuestResponseNotFound})
 		return
 	}
-	if checkGuestPassword(c, hash, payload.Password, admin) {
+	if checkGuestPassword(c, hash, payload.Password, admin || utils.Coalesce(event.AllowAnonymousEditing)) {
 		c.Status(http.StatusNoContent)
 	}
 }

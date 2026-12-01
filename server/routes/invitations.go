@@ -38,7 +38,7 @@ func listInvitations(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Could not load invitees."})
 		return
 	}
-	c.JSON(200, gin.H{"invitations": list, "mailConfigured": emailsvc.Enabled(), "showWaitingFor": utils.Coalesce(event.ShowWaitingFor)})
+	c.JSON(200, gin.H{"invitations": list, "mailConfigured": emailsvc.Enabled(), "showWaitingFor": utils.Coalesce(event.ShowWaitingFor), "allowAnonymousEditing": utils.Coalesce(event.AllowAnonymousEditing)})
 }
 
 func addInvitations(c *gin.Context) {
@@ -136,7 +136,7 @@ func publicWaitingFor(c *gin.Context, admin bool) {
 		}
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(200, gin.H{"invitations": list, "showWaitingFor": visible})
+	c.JSON(200, gin.H{"invitations": list, "showWaitingFor": visible, "allowAnonymousEditing": utils.Coalesce(event.AllowAnonymousEditing)})
 }
 
 func setWaitingVisibility(c *gin.Context) {

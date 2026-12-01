@@ -80,7 +80,7 @@ send no real mail.
 ## Guest edit passwords
 
 Guests can choose an optional edit password when first submitting availability.
-Later edits, renames, and deletions require that password on the public API.
+By default, later edits, renames, and deletions require that password on the public API.
 Passwords are stored as bcrypt hashes, never returned to clients, and kept only
 in memory during an edit in the browser. Password attempts are rate limited.
 
@@ -89,6 +89,14 @@ to existing guest responses created before passwords were supported. Adding a
 password to a request cannot claim or replace an existing response's password.
 The private admin listener can edit, rename, or delete any guest without their
 password and preserves password protection when editing.
+
+On an existing poll's tailnet admin page, **Allow anonymous editing of anyone's
+availability** lets anyone with its link edit any response without a password,
+including responses already submitted. This is off by default. Turning it off
+restores the original passwords and admin-only editing for passwordless responses.
+The public page displays when this is enabled. The switch permits availability
+changes only; renames and deletions retain their existing permissions. Archived
+polls remain closed publicly.
 
 The timezone selector uses an explicit light surface so its selected value,
 dropdown icon, and menu remain readable on the white availability calendar.

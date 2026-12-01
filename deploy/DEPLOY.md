@@ -106,6 +106,12 @@ Verify (from a tailnet device): the page loads the **create UI**, and
 
 # Guest edit passwords (2026-11-27)
 
+The anonymous availability editing switch (2026-12-01) requires rebuilding both
+API listeners and the admin frontend on jerver, plus deploying the public
+frontend. No migration or environment change is needed; it defaults to off.
+After rollout, open a poll on the tailnet admin site and use **Allow anonymous
+editing of anyone's availability** above the calendar.
+
 This change needs both Go listeners and both frontend builds. Update the API
 first so the new frontend can verify passwords before opening an edit:
 

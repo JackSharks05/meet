@@ -2875,11 +2875,12 @@ export default {
           payload.password = guestPayload.password || ""
           payload.inviteToken = this.inviteToken
           payload.waitingForId = guestPayload.waitingForId || ""
+          payload.responseId = guestPayload.responseId || ""
         }
       }
 
       await post(`/events/${this.event._id}/response`, payload)
-      if (payload.guest) localStorage[this.guestNameKey] = guestPayload.name
+      if (payload.guest && !payload.responseId) localStorage[this.guestNameKey] = guestPayload.name
 
       // Update analytics
       const addedIfNeededTimes = this.ifNeededArray.length > 0

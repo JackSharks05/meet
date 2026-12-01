@@ -32,7 +32,8 @@ import (
 // Respondent-facing routes are registered on both listeners. Event management
 // (create/edit/delete/duplicate/archive/decline + calendar overlay) is
 // registered ONLY on the admin listener, so the public listener cannot create
-// or modify events. Guest response changes require their password publicly;
+// or modify events. Guest response changes require their password publicly by default;
+// the operator may enable anonymous availability editing per poll.
 // the private admin listener may edit or delete any guest without a password.
 func InitEvents(router *gin.RouterGroup, admin bool) {
 	eventRouter := router.Group("/events")
@@ -69,6 +70,7 @@ func InitEvents(router *gin.RouterGroup, admin bool) {
 	eventRouter.PATCH("/:eventId/invites/:invitationId", editInvitation)
 	eventRouter.DELETE("/:eventId/invites/:invitationId", removeInvitation)
 	eventRouter.PUT("/:eventId/waiting-for", setWaitingVisibility)
+	eventRouter.PUT("/:eventId/anonymous-editing", setAnonymousEditing)
 	eventRouter.POST("/:eventId/reminders", remindInvitations)
 	eventRouter.DELETE("/:eventId", deleteOperatorEvent)
 	// editEvent is also auth-free on the tailnet — the operator has no meet
@@ -706,6 +708,7 @@ func updateEventResponse(c *gin.Context, admin bool) {
 		Password     string `json:"password"`
 		InviteToken  string `json:"inviteToken"`
 		WaitingForId string `json:"waitingForId"`
+		ResponseId   string `json:"responseId"`
 
 		// Calendar availability variables for Availability Groups feature
 		UseCalendarAvailability *bool                                        `json:"useCalendarAvailability"`
@@ -729,6 +732,12 @@ func updateEventResponse(c *gin.Context, admin bool) {
 	// Archived polls reject responses on the public listener (their link is dead).
 	if utils.Coalesce(event.IsArchived) && !admin {
 		c.JSON(http.StatusNotFound, responses.Error{Error: errs.EventNotFound})
+		return
+	}
+	// Explicit editing changes availability only, preserving identity, contact
+	// details, invitation tracking, and passwords (including account responses).
+	if payload.ResponseId != "" {
+		updateSharedAvailability(c, event, admin, payload.ResponseId, payload.Availability, payload.IfNeeded, payload.SignUpBlockIds)
 		return
 	}
 	eventResponses := db.GetEventResponses(event.Id.Hex())
@@ -764,6 +773,10 @@ func updateEventResponse(c *gin.Context, admin bool) {
 		}
 		existingHash, exists := guestResponseHash(event, payload.Name)
 		if exists {
+			if !admin && utils.Coalesce(event.AllowAnonymousEditing) {
+				updateSharedAvailability(c, event, false, payload.Name, payload.Availability, payload.IfNeeded, payload.SignUpBlockIds)
+				return
+			}
 			if !checkGuestPassword(c, existingHash, payload.Password, admin) {
 				return
 			}
@@ -1911,10 +1924,11 @@ func freeArchiveSlug(base string) string {
 	}
 }
 
-// Full event snapshots must not undo a concurrent privacy toggle. Visibility
-// is written only by the dedicated admin setting endpoint (or initial insert).
+// Full event snapshots must not undo concurrent admin access settings.
+// These settings are written only by their dedicated admin endpoints.
 func eventWithoutWaitingVisibility(event *models.Event) models.Event {
 	snapshot := *event
 	snapshot.ShowWaitingFor = nil
+	snapshot.AllowAnonymousEditing = nil
 	return snapshot
 }

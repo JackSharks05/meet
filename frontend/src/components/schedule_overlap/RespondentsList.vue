@@ -190,7 +190,7 @@
                 :class="isPhone ? 'tw-opacity-100' : 'tw-opacity-0'"
               >
                 <template
-                  v-if="isPhone && (isGuest(user) || (isOwner && !isGroup))"
+                  v-if="isPhone && (canEditAvailability(user) || (isOwner && !isGroup))"
                 >
                   <v-menu right offset-x>
                     <template v-slot:activator="{ on, attrs }">
@@ -200,7 +200,7 @@
                     </template>
                     <v-list class="tw-py-1" dense>
                       <v-list-item
-                        v-if="isGuest(user)"
+                        v-if="canEditAvailability(user)"
                         @click="$emit('editGuestAvailability', user._id)"
                       >
                         <v-list-item-title class="tw-flex tw-items-center">
@@ -226,7 +226,7 @@
                 </template>
                 <template v-else>
                   <v-btn
-                    v-if="isGuest(user)"
+                    v-if="canEditAvailability(user)"
                     :aria-label="`Edit ${user.firstName}'s availability`"
                     small
                     icon
@@ -668,6 +668,9 @@ export default {
     /** Returns whether the user is a guest */
     isGuest(user) {
       return user._id == user.firstName
+    },
+    canEditAvailability(user) {
+      return this.isGuest(user) || (!this.isGroup && (this.isAdminBuild || this.event.allowAnonymousEditing))
     },
     /** Shows the delete availability dialog */
     showDeleteAvailabilityDialog(user) {
